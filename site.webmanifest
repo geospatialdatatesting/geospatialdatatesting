@@ -1,0 +1,19 @@
+{
+  "name": "Geospatial Data Testing & QA Automation",
+  "short_name": "Geo QA",
+  "description": "Production-grade knowledge base for spatial data testing: pytest-geo assertions, Great Expectations for GIS, topology checks, CI gating and test data generation.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6faf8",
+  "theme_color": "#0f766e",
+  "lang": "en",
+  "categories": ["developer", "education", "productivity"],
+  "icons": [
+    { "src": "/assets/img/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/img/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/img/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

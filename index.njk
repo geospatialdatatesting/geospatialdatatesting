@@ -1,0 +1,119 @@
+---
+layout: layouts/base.njk
+permalink: /
+description: "Production-grade spatial data testing: pytest-geo assertions, Great Expectations for GIS, topology checks, CI/CD gating and test data generation."
+---
+{% from "partials/icons.njk" import icon %}
+
+<section class="hero">
+  <div class="container hero__inner">
+    <div class="hero__logo">
+      {% set cls = "hero__brand" %}{% set uid = "hero" %}
+      {% include "partials/logo.njk" %}
+    </div>
+
+    <h1 class="hero__title">Geospatial Data Testing <span class="hero__amp">&amp;</span> QA Automation</h1>
+    <p class="hero__lede">
+      A production-grade knowledge base for engineers who treat spatial data quality as
+      code. Build deterministic, CI-gated pipelines that validate geometry, topology,
+      coordinate systems and schemas — at scale.
+    </p>
+
+    <div class="hero__cta">
+      {% for s in sections %}
+      <a class="cta-btn" href="{{ site.url }}{{ s.url }}" style="--accent: {{ s.color }}">
+        <span class="cta-btn__icon">{{ icon(s.icon) }}</span>
+        <span class="cta-btn__text">
+          <span class="cta-btn__label">{{ s.label }}</span>
+          <span class="cta-btn__sub">{{ s.url | pageTitle }}</span>
+        </span>
+        {{ icon("arrow", "cta-btn__arrow") }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="intro">
+  <div class="container intro__inner">
+    <p>
+      Spatial validation is unlike conventional software testing. Floating-point drift,
+      coordinate reference system (CRS) transformations, topology snapping thresholds and
+      non-deterministic spatial indexing all conspire to make naïve equality checks flaky.
+      This site documents how mature teams turn that complexity into a deterministic,
+      observable pipeline component.
+    </p>
+    <p>
+      You'll find concrete, copy-ready patterns for <strong>pytest-geo</strong> assertions,
+      <strong>Great Expectations</strong> schema validation for GIS, topology rule
+      enforcement, cross-format parity testing and CI/CD gating. Every guide is written for
+      GIS QA engineers, data engineers, Python developers and platform/DevOps teams shipping
+      spatial data to production.
+    </p>
+    <p>
+      Start with the fundamentals to architect your test pyramid, move into the
+      implementation patterns that catch real regressions, learn to generate the
+      synthetic and edge-case data that keeps your suite fast, reproducible and honest,
+      then wire it all into CI/CD quality gates that block spatial regressions on every
+      pull request.
+    </p>
+  </div>
+</section>
+
+<section class="start-here" aria-labelledby="start-here-heading">
+  <div class="container">
+    <h2 class="section-heading" id="start-here-heading">Start here</h2>
+    <p class="start-here__lede">
+      New to spatial QA? These hands-on guides are the fastest path from flaky map-data
+      checks to a deterministic, CI-gated test suite.
+    </p>
+    {%- set featured = [
+      "/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/how-to-structure-pytest-geo-for-large-shapefiles/",
+      "/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/automating-crs-validation-in-ci-pipelines/",
+      "/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/best-practices-for-mocking-postgis-connections/",
+      "/spatial-test-pattern-design-implementation/geometry-validation-patterns/validating-polygon-topology-with-geopandas/",
+      "/spatial-test-pattern-design-implementation/cross-format-parity-testing/comparing-geojson-vs-shapefile-outputs-in-tests/",
+      "/test-data-generation-mocking-strategies/synthetic-vector-data-generation/generating-synthetic-geojson-for-edge-case-testing/",
+      "/ci-cd-spatial-quality-gates/github-actions-spatial-testing/gating-pull-requests-with-pytest-geo-in-github-actions/"
+    ] -%}
+    <ul class="start-here__grid">
+      {% for url in featured %}
+      {%- set t = url | pageTitle -%}
+      {% if t %}
+      <li class="start-here__item">
+        <a href="{{ site.url }}{{ url }}">
+          <span class="start-here__title">{{ t }}</span>
+          {{ icon("arrow", "start-here__arrow") }}
+        </a>
+      </li>
+      {% endif %}
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+
+<section class="sections" aria-labelledby="explore-heading">
+  <div class="container">
+    <h2 class="section-heading" id="explore-heading">Explore the knowledge base</h2>
+    <div class="section-cards">
+      {% for s in sections %}
+      {%- set children = s.url | childrenOf -%}
+      <article class="section-card" style="--accent: {{ s.color }}">
+        <div class="section-card__head">
+          <span class="section-card__icon">{{ icon(s.icon) }}</span>
+          <h3 class="section-card__title"><a href="{{ site.url }}{{ s.url }}">{{ s.url | pageTitle }}</a></h3>
+        </div>
+        <p class="section-card__blurb">{{ s.blurb }}</p>
+        {% if children.length %}
+        <ul class="section-card__links">
+          {% for c in children %}
+          <li><a href="{{ site.url }}{{ c.url }}">{{ icon("chevron", "section-card__bullet") }}<span>{{ c.title }}</span></a></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        <a class="section-card__more" href="{{ site.url }}{{ s.url }}">Open section {{ icon("arrow") }}</a>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>

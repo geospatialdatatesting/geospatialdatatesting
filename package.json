@@ -1,0 +1,31 @@
+{
+  "name": "geospatialdatatesting-org",
+  "version": "1.0.0",
+  "description": "Geospatial Data Testing & QA Automation knowledge base",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "icons": "node scripts/generate-icons.cjs",
+    "build": "npm run icons && eleventy",
+    "dev": "npm run icons && eleventy --serve",
+    "serve": "eleventy --serve",
+    "clean": "rm -rf _site",
+    "deploy": "npm run build && wrangler deploy",
+    "cf:preview": "wrangler dev"
+  },
+  "dependencies": {
+    "@11ty/eleventy": "^3.1.5",
+    "katex": "^0.16.47",
+    "markdown-it": "^14.2.0",
+    "markdown-it-anchor": "^9.2.0",
+    "markdown-it-attrs": "^4.5.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "markdown-it-texmath": "^1.0.0",
+    "mermaid": "^11.15.0",
+    "prismjs": "^1.30.0"
+  },
+  "devDependencies": {
+    "png-to-ico": "^2.1.8",
+    "sharp": "^0.33.5"
+  }
+}

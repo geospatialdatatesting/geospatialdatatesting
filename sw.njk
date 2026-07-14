@@ -1,0 +1,105 @@
+---
+permalink: /sw.js
+eleventyExcludeFromCollections: true
+---
+/* Service worker — offline-first static knowledge base.
+   Strategy:
+   - Precache the app shell + offline fallback on install.
+   - Navigations: network-first, fall back to cache, then /offline.html.
+   - Static assets (css/js/img/fonts/vendor): stale-while-revalidate.
+
+   VERSION embeds the content hashes of the hashed shell assets, so every time
+   the CSS or JS changes the cache name changes and `activate` purges the old
+   caches automatically. The shell precaches the SAME hashed URLs the HTML
+   references, so offline first paint uses the current bytes. */
+const VERSION = "geoqa-{{ '/assets/css/style.css' | assetHash }}{{ '/assets/js/main.js' | assetHash }}";
+const SHELL_CACHE = `${VERSION}-shell`;
+const RUNTIME_CACHE = `${VERSION}-runtime`;
+
+const SHELL_ASSETS = [
+  "/",
+  "/offline.html",
+  "{{ '/assets/css/style.css' | bust }}",
+  "{{ '/assets/js/main.js' | bust }}",
+  "/assets/img/logo.svg",
+  "/assets/img/icons/icon-192.png",
+  "/site.webmanifest",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(SHELL_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => !key.startsWith(VERSION))
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+function isStaticAsset(url) {
+  return (
+    url.pathname.startsWith("/assets/") ||
+    url.pathname.startsWith("/vendor/") ||
+    url.pathname === "/favicon.ico" ||
+    url.pathname === "/site.webmanifest"
+  );
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // HTML navigations: network-first with offline fallback.
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
+          return response;
+        })
+        .catch(() =>
+          caches
+            .match(request)
+            .then((cached) => cached || caches.match("/offline.html"))
+        )
+    );
+    return;
+  }
+
+  // Static assets: stale-while-revalidate.
+  if (isStaticAsset(url)) {
+    event.respondWith(
+      caches.open(RUNTIME_CACHE).then((cache) =>
+        cache.match(request).then((cached) => {
+          const network = fetch(request)
+            .then((response) => {
+              if (response && response.status === 200) {
+                cache.put(request, response.clone());
+              }
+              return response;
+            })
+            .catch(() => cached);
+          return cached || network;
+        })
+      )
+    );
+  }
+});

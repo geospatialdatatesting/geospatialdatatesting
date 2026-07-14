@@ -1,0 +1,43 @@
+---
+layout: layouts/base.njk
+permalink: /404.html
+eleventyExcludeFromCollections: true
+title: Page not found
+description: "The page you're looking for doesn't exist. Browse the knowledge base sections to find what you need."
+noindex: true
+---
+{% from "partials/icons.njk" import icon %}
+<section class="hero">
+  <div class="container hero__inner">
+    <div class="hero__logo">
+      {% set cls = "hero__brand" %}{% set uid = "e404" %}
+      {% include "partials/logo.njk" %}
+    </div>
+    <p class="error-code">404</p>
+    <h1 class="hero__title">Page not found</h1>
+    <p class="hero__lede">
+      The page you're looking for doesn't exist or has moved. Pick a section below
+      to keep exploring the knowledge base.
+    </p>
+    <div class="hero__cta">
+      <a class="cta-btn" href="{{ site.url }}/" style="--accent: var(--brand)">
+        <span class="cta-btn__icon">{{ icon("home") }}</span>
+        <span class="cta-btn__text">
+          <span class="cta-btn__label">Home</span>
+          <span class="cta-btn__sub">Start over</span>
+        </span>
+        {{ icon("arrow", "cta-btn__arrow") }}
+      </a>
+      {% for s in sections %}
+      <a class="cta-btn" href="{{ site.url }}{{ s.url }}" style="--accent: {{ s.color }}">
+        <span class="cta-btn__icon">{{ icon(s.icon) }}</span>
+        <span class="cta-btn__text">
+          <span class="cta-btn__label">{{ s.label }}</span>
+          <span class="cta-btn__sub">{{ s.url | pageTitle }}</span>
+        </span>
+        {{ icon("arrow", "cta-btn__arrow") }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</section>

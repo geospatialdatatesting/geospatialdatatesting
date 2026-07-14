@@ -1,0 +1,32 @@
+---
+layout: layouts/base.njk
+permalink: /offline.html
+eleventyExcludeFromCollections: true
+title: Offline
+description: "You're offline. Reconnect to load new pages — visited pages remain available."
+noindex: true
+---
+{% from "partials/icons.njk" import icon %}
+<section class="hero">
+  <div class="container hero__inner">
+    <div class="hero__logo">
+      {% set cls = "hero__brand" %}{% set uid = "offline" %}
+      {% include "partials/logo.njk" %}
+    </div>
+    <h1 class="hero__title">You're offline</h1>
+    <p class="hero__lede">
+      This page isn't in your cache yet. Pages you've already visited stay available
+      offline — reconnect to load anything new.
+    </p>
+    <div class="hero__cta" style="grid-template-columns: minmax(0,22rem); justify-content:center;">
+      <a class="cta-btn" href="{{ site.url }}/" style="--accent: var(--brand)">
+        <span class="cta-btn__icon">{{ icon("home") }}</span>
+        <span class="cta-btn__text">
+          <span class="cta-btn__label">Back to home</span>
+          <span class="cta-btn__sub">Geospatial Data Testing &amp; QA</span>
+        </span>
+        {{ icon("arrow", "cta-btn__arrow") }}
+      </a>
+    </div>
+  </div>
+</section>

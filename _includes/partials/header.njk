@@ -1,0 +1,38 @@
+{% from "partials/icons.njk" import icon %}
+{%- set seg = (page.url | replace("/", " ")) | trim -%}
+{%- set topSection = "/" + (seg.split(" ")[0]) + "/" if seg else "/" -%}
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header" id="site-header">
+  <div class="container site-header__inner">
+    <a class="brand" href="{{ site.url }}/" aria-label="{{ site.name }} — home">
+      {% set uid = "hdr" %}{% include "partials/logo.njk" %}
+      <span class="brand__text">
+        <span class="brand__name">Geospatial Data Testing</span>
+        <span class="brand__tag">&amp; QA Automation</span>
+      </span>
+    </a>
+
+    <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Toggle navigation menu">
+      {{ icon("menu", "nav-toggle__open") }}
+      {{ icon("close", "nav-toggle__close") }}
+    </button>
+
+    <nav class="primary-nav" id="primary-nav" aria-label="Primary">
+      <ul class="primary-nav__list">
+        <li>
+          <a class="nav-link {{ 'is-active' if page.url == '/' }}" href="{{ site.url }}/" {{ 'aria-current=page' if page.url == '/' }}>
+            {{ icon("home", "nav-link__icon") }}<span>Home</span>
+          </a>
+        </li>
+        {% for s in sections %}
+        {%- set active = (topSection == s.url) -%}
+        <li>
+          <a class="nav-link {{ 'is-active' if active }}" href="{{ site.url }}{{ s.url }}" {{ 'aria-current=page' if active }} style="--accent: {{ s.color }}">
+            {{ icon(s.icon, "nav-link__icon") }}<span>{{ s.label }}</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </nav>
+  </div>
+</header>

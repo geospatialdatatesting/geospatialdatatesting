@@ -1,0 +1,28 @@
+{% from "partials/icons.njk" import icon %}
+{%- set children = page.url | childrenOf -%}
+{%- set siblings = page.url | siblingsOf -%}
+{%- set parentTitle = page.url | breadcrumbs -%}
+<aside class="related" aria-label="Related content">
+  {% if children.length %}
+  <h2 class="related__heading">Explore this section</h2>
+  <ul class="related__grid">
+    {% for c in children %}
+    <li>
+      <a class="related__card" href="{{ site.url }}{{ c.url }}">
+        <span class="related__card-title">{{ c.title }}</span>
+        {{ icon("arrow", "related__card-arrow") }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if siblings.length %}
+  <h2 class="related__heading">Related pages</h2>
+  <ul class="related__list">
+    {% for s in siblings %}
+    <li><a href="{{ site.url }}{{ s.url }}">{{ icon("chevron", "related__bullet") }}<span>{{ s.title }}</span></a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</aside>

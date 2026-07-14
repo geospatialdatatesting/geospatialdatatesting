@@ -1,0 +1,13 @@
+# Cloudflare Workers — static-assets-only deployment of the built site.
+# `wrangler deploy` uploads the contents of ./_site and serves them directly
+# (no Worker script needed). Run `npm run deploy` to build then deploy.
+name = "geospatialdatatesting-org"
+compatibility_date = "2025-05-28"
+account_id = "93743e407b858e56ac0a8919a76db786"
+
+[assets]
+directory = "./_site"
+# Serve /404.html for unknown paths (multi-page site, not an SPA).
+not_found_handling = "404-page"
+# Clean URLs: /path -> /path/index.html, and /path.html accessible at /path.
+html_handling = "auto-trailing-slash"

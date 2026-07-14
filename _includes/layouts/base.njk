@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="{{ site.locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  {%- set pageTitle = title if title else site.name -%}
+  {%- set isHome = (page.url == "/") -%}
+  {%- set pageDescription = description if description else (site.description if isHome else (content | metaDescription)) -%}
+  {%- set canonical = site.url + page.url -%}
+
+  <title>{% if isHome %}{{ site.name }}{% else %}{{ pageTitle }} · {{ site.shortName }}{% endif %}</title>
+  <meta name="description" content="{{ pageDescription }}">
+  <link rel="canonical" href="{{ canonical }}">
+  <meta name="theme-color" content="{{ site.themeColor }}">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="{% if noindex %}noindex, follow{% else %}index, follow{% endif %}">
+  <meta name="generator" content="Eleventy">{% if author %}
+  <meta name="author" content="{{ author }}">{% endif %}
+
+  <!-- Open Graph / Twitter -->
+  <meta property="og:type" content="{{ 'website' if isHome else 'article' }}">
+  <meta property="og:site_name" content="{{ site.name }}">
+  <meta property="og:title" content="{{ pageTitle }}">
+  <meta property="og:description" content="{{ pageDescription }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:image" content="{{ site.url }}/assets/img/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{ site.name }} – spatial data testing & QA automation">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ pageTitle }}">
+  <meta name="twitter:description" content="{{ pageDescription }}">
+  <meta name="twitter:image" content="{{ site.url }}/assets/img/og-image.png">
+  <meta name="twitter:image:alt" content="{{ site.name }} – spatial data testing & QA automation">
+
+  <!-- Icons & PWA -->
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="/assets/img/logo.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/icons/icon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/img/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/img/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="{{ site.shortName }}">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="application-name" content="{{ site.shortName }}">
+
+  <link rel="stylesheet" href="{{ '/assets/css/style.css' | bust }}">
+  {% block head_extra %}{% endblock %}
+
+  {% block structured_data %}
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.name | dump | safe }},"url":{{ (site.url + "/") | dump | safe }},"description":{{ site.description | dump | safe }},"inLanguage":"en","publisher":{"@type":"Organization","name":{{ site.name | dump | safe }},"url":{{ (site.url + "/") | dump | safe }},"logo":{"@type":"ImageObject","url":{{ (site.url + "/assets/img/icons/icon-512.png") | dump | safe }}}}}
+  </script>
+  {% endblock %}
+</head>
+<body class="{% block bodyClass %}{% endblock %}">
+  {% include "partials/header.njk" %}
+
+  <main id="main" class="site-main">
+    {% block main %}{{ content | safe }}{% endblock %}
+  </main>
+
+  {% include "partials/footer.njk" %}
+
+  <script src="{{ '/assets/js/main.js' | bust }}" defer></script>
+  {% block scripts_extra %}{% endblock %}
+</body>
+</html>

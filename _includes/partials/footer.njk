@@ -1,0 +1,33 @@
+{% from "partials/icons.njk" import icon %}
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <div class="site-footer__brand">
+      <a class="brand brand--footer" href="{{ site.url }}/" aria-label="{{ site.name }} — home">
+        {% set uid = "ftr" %}{% include "partials/logo.njk" %}
+        <span class="brand__text">
+          <span class="brand__name">Geospatial Data Testing</span>
+          <span class="brand__tag">&amp; QA Automation</span>
+        </span>
+      </a>
+      <p class="site-footer__blurb">{{ site.description }}</p>
+    </div>
+
+    <nav class="site-footer__nav" aria-label="Footer">
+      <h2 class="site-footer__heading">Sections</h2>
+      <ul>
+        <li><a href="{{ site.url }}/">{{ icon("home", "footer-icon") }}<span>Home</span></a></li>
+        {% for s in sections %}
+        <li><a href="{{ site.url }}{{ s.url }}" style="--accent: {{ s.color }}">{{ icon(s.icon, "footer-icon") }}<span>{{ s.url | pageTitle or s.label }}</span></a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+  </div>
+  <div class="site-footer__bar">
+    <div class="container site-footer__bar-inner">
+      <p>&copy; {{ build.year }} {{ site.name }}. Built as a static, offline-ready knowledge base.</p>
+      <a class="site-footer__github" href="https://github.com/geospatialdatatesting" aria-label="{{ site.name }} on GitHub" rel="noopener me" target="_blank">
+        {{ icon("github", "footer-icon") }}<span>GitHub</span>
+      </a>
+    </div>
+  </div>
+</footer>

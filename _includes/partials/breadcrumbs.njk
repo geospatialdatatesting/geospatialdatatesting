@@ -1,0 +1,18 @@
+{% from "partials/icons.njk" import icon %}
+{%- set crumbs = page.url | breadcrumbs -%}
+{%- if crumbs.length > 1 -%}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <ol class="breadcrumbs__list">
+    {% for crumb in crumbs %}
+    <li class="breadcrumbs__item">
+      {% if loop.last %}
+        <span aria-current="page">{{ crumb.title }}</span>
+      {% else %}
+        <a href="{{ site.url }}{{ crumb.url }}">{{ crumb.title }}</a>
+        {{ icon("chevron", "breadcrumbs__sep") }}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</nav>
+{%- endif -%}

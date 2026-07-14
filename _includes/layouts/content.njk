@@ -1,0 +1,73 @@
+{% extends "layouts/base.njk" %}
+
+{% block bodyClass %}page-content{% endblock %}
+
+{% block head_extra %}
+  {% if math %}<link rel="stylesheet" href="/vendor/katex/katex.min.css">{% endif %}
+{% endblock %}
+
+{% block structured_data %}
+{%- set crumbs = page.url | breadcrumbs -%}
+{%- set artDesc = content | metaDescription -%}
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":{{ title | dump | safe }},"description":{{ artDesc | dump | safe }},"url":{{ (site.url + page.url) | dump | safe }},"inLanguage":"en","isPartOf":{"@type":"WebSite","name":{{ site.name | dump | safe }},"url":{{ (site.url + "/") | dump | safe }}},"publisher":{"@type":"Organization","name":{{ site.name | dump | safe }},"logo":{"@type":"ImageObject","url":{{ (site.url + "/assets/img/icons/icon-512.png") | dump | safe }}}}}
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for c in crumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ c.title | dump | safe }},"item":{{ (site.url + c.url) | dump | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+</script>
+{% endblock %}
+
+{% block main %}
+<div class="container content-layout">
+  {% include "partials/breadcrumbs.njk" %}
+  <article class="article">
+    {{ content | safe }}
+  </article>
+  <div class="sidebar">
+    <nav class="toc" id="toc" aria-label="On this page" hidden>
+      <h2 class="toc__heading">On this page</h2>
+      <ul class="toc__list" id="toc-list"></ul>
+    </nav>
+    {% include "partials/related.njk" %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+  {% if math %}
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      document.querySelectorAll(".article .katex-display").forEach(function (el) {
+        el.setAttribute("tabindex", "0");
+        el.setAttribute("role", "math");
+        el.setAttribute("aria-label", "Mathematical equation, scroll to view");
+      });
+    });
+  </script>
+  {% endif %}
+
+  {% if mermaid %}
+  <script defer src="/vendor/mermaid/mermaid.min.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      if (!window.mermaid) return;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        fontFamily: "inherit",
+        theme: "base",
+        themeVariables: {
+          primaryColor: "#e6f6f2",
+          primaryBorderColor: "#0f766e",
+          primaryTextColor: "#0b3b36",
+          lineColor: "#0d9488",
+          secondaryColor: "#eef2ff",
+          tertiaryColor: "#faf5ff",
+          fontSize: "15px"
+        }
+      });
+      window.mermaid.run({ querySelector: ".mermaid" });
+    });
+  </script>
+  {% endif %}
+{% endblock %}
