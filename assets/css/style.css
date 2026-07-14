@@ -1007,6 +1007,14 @@ input:focus-visible {
   text-decoration-color: var(--border-strong);
 }
 
+/* ---- Inline diagram SVGs ------------------------------------------------- */
+/* Diagram roots set stroke="currentColor" for their line-art, and <text>
+   labels inherit it. A filled *and* stroked glyph renders thickened and fuzzy
+   — the "doubled / blurred" look — worst at 1x DPI. Labels are fill-only. */
+.article svg text {
+  stroke: none;
+}
+
 /* ---- Mermaid diagrams ---------------------------------------------------- */
 .mermaid {
   margin: 1.75rem 0;
