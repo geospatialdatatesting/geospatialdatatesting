@@ -52,6 +52,7 @@ Each assertion family needs a different tolerance shape and range. The ranges be
 | Network connectivity | Vertex snap tolerance | `0.01` – `0.1` m | aligns dangling endpoints |
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 542" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flow for choosing a spatial tolerance bound. A geometry pair of actual versus expected enters an Assertion type decision with three branches. The point branch picks an absolute distance bound, the network branch picks a snap bound, and the polygon branch picks a symmetric-difference area ratio bound. The distance and snap bounds are metric, so both flow into a Geographic CRS decision: if yes, reproject to a metric CRS first, otherwise the units are already valid. The area ratio bound is unit-free and skips the CRS check. All paths converge on a within-bound decision whose yes branch passes and whose no branch fails.">
+  <rect class="svg-bg" x="0" y="0" width="760" height="542" fill="var(--bg)"/>
   <title>Choosing a tolerance bound by assertion type, then gating metric bounds on CRS units</title>
   <desc>A top-down flowchart. The actual-versus-expected geometry pair branches by assertion type into point, network, and polygon. Point selects an absolute distance bound and network selects a snap bound; both are metric and pass through a Geographic CRS check that reprojects to a metric CRS when needed. Polygon selects a unit-free symmetric-difference area ratio and skips the CRS check. Every path reaches a within-bound decision that resolves to pass or fail.</desc>
   <g font-family="sans-serif">
@@ -149,6 +150,38 @@ Each assertion family needs a different tolerance shape and range. The ranges be
   </g>
 </svg>
 
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 280" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Four shapes of tolerance and the assertion each one belongs to. An absolute bound in CRS units suits coordinate equality and buffer distance, and fails when coordinate magnitudes vary widely. A relative epsilon suits area and length comparison and fails near zero-valued quantities. A snap grid size suits topological equality and geometry repair, and fails when the grid exceeds the smallest real feature. A ratio band suits scale-varying polygons and fails on geometries whose reference value can be zero.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="280" fill="var(--bg)"/>
+  <title>Four tolerance shapes and where each one belongs</title>
+  <desc>Four cards. Absolute bound, written as the absolute difference being at most epsilon, applies to coordinate equality and buffer distance, is expressed in CRS units, and breaks down when coordinate magnitudes vary across the dataset. Relative epsilon, written as the absolute difference divided by the expected value, applies to area and length comparisons, is dimensionless, and breaks down as the expected value approaches zero. Snap grid, written as a grid size, applies to topological equality and repair, is expressed in CRS units, and breaks down when the grid is coarser than the smallest genuine feature. Ratio band, written as a lower and upper bound on the ratio of measured to expected, applies to scale-varying polygons, is dimensionless, and breaks down when the reference value can be zero.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="14" width="384" height="118" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="26" y="40" font-size="12.5" font-weight="bold" fill="currentColor">Absolute bound</text>
+    <text x="26" y="60" font-size="11" fill="currentColor">|measured &#8722; expected| &#8804; &#949;</text>
+    <text x="26" y="82" font-size="10" fill="currentColor">use for: coordinate equality · buffer distance</text>
+    <text x="26" y="99" font-size="10" fill="currentColor">unit: CRS units — carries a unit, always</text>
+    <text x="26" y="120" font-size="10" fill="currentColor">breaks when: coordinate magnitudes vary widely</text>
+    <rect x="408" y="14" width="384" height="118" rx="8" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="426" y="40" font-size="12.5" font-weight="bold" fill="currentColor">Relative epsilon</text>
+    <text x="426" y="60" font-size="11" fill="currentColor">|measured &#8722; expected| / |expected| &#8804; &#949;</text>
+    <text x="426" y="82" font-size="10" fill="currentColor">use for: area · length · perimeter deltas</text>
+    <text x="426" y="99" font-size="10" fill="currentColor">unit: dimensionless</text>
+    <text x="426" y="120" font-size="10" fill="currentColor">breaks when: expected value approaches zero</text>
+    <rect x="8" y="146" width="384" height="118" rx="8" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="26" y="172" font-size="12.5" font-weight="bold" fill="currentColor">Snap grid</text>
+    <text x="26" y="192" font-size="11" fill="currentColor">set_precision(geom, grid_size)</text>
+    <text x="26" y="214" font-size="10" fill="currentColor">use for: topological equality · repair · dedup</text>
+    <text x="26" y="231" font-size="10" fill="currentColor">unit: CRS units</text>
+    <text x="26" y="252" font-size="10" fill="currentColor">breaks when: grid coarser than the smallest feature</text>
+    <rect x="408" y="146" width="384" height="118" rx="8" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="426" y="172" font-size="12.5" font-weight="bold" fill="currentColor">Ratio band</text>
+    <text x="426" y="192" font-size="11" fill="currentColor">1 &#8722; &#948; &#8804; measured / expected &#8804; 1 + &#948;</text>
+    <text x="426" y="214" font-size="10" fill="currentColor">use for: scale-varying polygons across projections</text>
+    <text x="426" y="231" font-size="10" fill="currentColor">unit: dimensionless</text>
+    <text x="426" y="252" font-size="10" fill="currentColor">breaks when: the reference value can be zero</text>
+  </g>
+</svg>
+
 ## Step-by-step implementation
 
 The pattern below targets **Shapely 2.x**, **GeoPandas 0.14+**, and **pytest 7+**. Thresholds load from config so CI and local runs share one source of truth.
@@ -237,6 +270,49 @@ WHERE  parcel_id = :pid;
 ```
 
 Calibrating these thresholds is exactly the kind of network-independent logic that benefits from deterministic fixtures — generate them with the patterns in [Best Practices for Mocking PostGIS Connections](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/best-practices-for-mocking-postgis-connections/) so upstream provider drift never reaches your tolerance tests.
+
+### Choosing the number, not inheriting it
+
+A threshold copied from another project is a threshold nobody can defend. Derive it instead from the three quantities that actually bound it: the **measurement precision** of the source data, the **numerical noise** the pipeline adds, and the **smallest difference a consumer cares about**. The usable range sits between the second and the third, and if that range is empty the pipeline needs fixing rather than a looser test.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 274" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A number line showing how a defensible tolerance is bounded from both sides. Below the pipeline's own numerical noise floor, any threshold produces false failures. Above the smallest difference a consumer can detect, real defects pass unnoticed. The defensible band lies between the two. A worked example places the noise floor at three millimetres, the consumer's detection threshold at fifty millimetres, and the chosen tolerance at ten millimetres inside the band. A second annotation shows the failure case where the noise floor exceeds the consumer threshold, meaning no valid tolerance exists and the pipeline must be fixed.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="274" fill="var(--bg)"/>
+  <title>The defensible band for a tolerance threshold</title>
+  <desc>A horizontal logarithmic axis of distance in millimetres. A left region, below the pipeline noise floor, is marked as producing false failures because the test is tighter than the arithmetic. A right region, above the smallest difference the consumer can detect, is marked as letting real defects through. The band between them is labelled defensible. A marker at three millimetres shows the measured noise floor, a marker at fifty millimetres shows the consumer threshold, and a chosen tolerance of ten millimetres sits inside the band. Below, a second short axis shows the pathological case where the noise floor sits to the right of the consumer threshold so that the band is empty, annotated with the instruction to fix the pipeline rather than widen the test.</desc>
+  <g font-family="sans-serif">
+    <line x1="60" y1="96" x2="780" y2="96" stroke-width="1.5"/>
+    <g stroke-width="1.3">
+      <line x1="140" y1="90" x2="140" y2="102"/>
+      <line x1="300" y1="90" x2="300" y2="102"/>
+      <line x1="420" y1="90" x2="420" y2="102"/>
+      <line x1="600" y1="90" x2="600" y2="102"/>
+    </g>
+    <text x="140" y="118" text-anchor="middle" font-size="10" fill="currentColor">1 mm</text>
+    <text x="300" y="118" text-anchor="middle" font-size="10" fill="currentColor">3 mm</text>
+    <text x="420" y="118" text-anchor="middle" font-size="10" fill="currentColor">10 mm</text>
+    <text x="600" y="118" text-anchor="middle" font-size="10" fill="currentColor">50 mm</text>
+    <rect x="60" y="60" width="240" height="26" rx="5" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="180" y="78" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">false failures</text>
+    <rect x="300" y="60" width="300" height="26" rx="5" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="450" y="78" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">defensible band</text>
+    <rect x="600" y="60" width="180" height="26" rx="5" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-purple, currentColor)"/>
+    <text x="690" y="78" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">defects pass</text>
+    <text x="300" y="46" text-anchor="middle" font-size="9.5" fill="currentColor">pipeline noise floor</text>
+    <text x="600" y="46" text-anchor="middle" font-size="9.5" fill="currentColor">smallest difference a consumer detects</text>
+    <circle cx="420" cy="96" r="5" stroke-width="1.8" stroke="var(--brand, currentColor)"/>
+    <text x="420" y="146" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">chosen: 10 mm</text>
+    <line x1="60" y1="222" x2="780" y2="222" stroke-width="1.4"/>
+    <text x="60" y="176" font-size="10.5" font-weight="bold" fill="currentColor">Pathological case — the two bounds have crossed:</text>
+    <rect x="330" y="186" width="450" height="16" rx="5" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-purple, currentColor)"/>
+    <text x="336" y="198" font-size="9.5" fill="currentColor">defects pass — above the consumer threshold</text>
+    <rect x="60" y="206" width="380" height="16" rx="5" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="66" y="218" font-size="9.5" fill="currentColor">false failures — below the noise floor</text>
+    <text x="60" y="244" font-size="10.5" font-weight="bold" fill="currentColor">No gap between them: no tolerance is defensible.</text>
+    <text x="60" y="260" font-size="10.5" fill="currentColor">Reduce the noise — pin the transform, snap earlier, stop the float32 downcast — rather than widening the test.</text>
+  </g>
+</svg>
+
+Measure the noise floor rather than guessing it: run the pipeline twice over an unchanged input and record the distribution of per-vertex differences. Whatever the 99th percentile of that distribution is, your threshold has to sit above it or the suite will fail on inputs that never changed. The consumer threshold comes from the other end — the map scale at which the data is rendered, the survey standard it must meet, or the grid size of the tiles it feeds.
 
 ## Verification pattern
 

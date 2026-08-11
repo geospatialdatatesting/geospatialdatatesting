@@ -21,6 +21,7 @@ Geospatial testing diverges from traditional relational testing because of float
 These principles compose into five validation patterns, each bound to a pipeline stage. The diagram below shows how raw ingestion fans out across the pattern set before a single CI gate decides merge or block.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 270" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Raw vector or raster ingestion fans out across five core validation patterns — geometry integrity, schema and metadata, topology consistency, format parity, and scale and performance — which all feed a single CI gate that merges and deploys only when every pattern passes, otherwise blocks and reports.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="270" fill="var(--bg)"/>
   <title>Spatial validation pattern set feeding one CI gate</title>
   <desc>Ingestion on the left branches into a vertical stack of five validation patterns. Every pattern converges on a single diamond-shaped CI gate. When all patterns pass the gate routes to merge and deploy; if any pattern fails it routes to block and report.</desc>
   <!-- Ingestion -->
@@ -179,6 +180,7 @@ Deterministic patterns require deterministic inputs, and production dumps disqua
 Spatial validation is infrastructure code and belongs in the same gate machinery as the rest of the stack. Pre-commit hooks run the cheapest patterns — ring closure, CRS presence, schema shape — so malformed work is rejected at the developer workstation. In CI, validation jobs spin up ephemeral, version-pinned spatial databases (Dockerized PostGIS with deterministic seed data), execute tolerance-aware assertions against the version-controlled fixtures, and emit SARIF or JUnit XML that maps each failure back to a geometry and a threshold. Heavier audits — full topology sweeps, CRS round-trip checks, raster alignment — run on a nightly schedule against larger fixtures so the pre-merge gate stays fast. Branch protection requires a green spatial gate before merge, and the same checks that gate code also gate data promotions between environments. The CRS-specific gate is detailed in [automating CRS validation in CI pipelines](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/automating-crs-validation-in-ci-pipelines/).
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 180" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Spatial validation runs across four escalating gates: pre-commit on the workstation runs the cheapest checks, the CI gate spins up an ephemeral PostGIS to run tolerance assertions and emit SARIF or JUnit, a nightly job runs heavy audits against larger fixtures, and branch protection merges only on a green gate or blocks on red.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="180" fill="var(--bg)"/>
   <title>Escalating spatial validation gates from workstation to merge</title>
   <desc>A left-to-right sequence of four stages. Pre-commit runs ring closure, CRS presence, and schema shape on the developer workstation. The CI gate spins up an ephemeral version-pinned PostGIS, runs tolerance-aware assertions against fixtures, and emits SARIF or JUnit. A nightly job runs full topology sweeps, CRS round-trip checks, and raster alignment against larger fixtures. Branch protection merges only when the gate is green and blocks when red.</desc>
   <g font-family="sans-serif" fill="currentColor">
@@ -240,6 +242,88 @@ Observability turns a gate into an instrument. Each validation run should export
 
 Exporting these as Prometheus counters or OpenTelemetry spans lets platform teams track spatial-accuracy SLOs over time, alert on a rising invalid-geometry rate, and attribute a regression to the exact commit and fixture that introduced it. Configure runner timeouts and memory limits explicitly: spatial operations are CPU-intensive, and an unbounded test job will starve the CI queue. Query timeouts and chunked validation boundaries keep execution windows predictable.
 
+## Pattern Selection: Matching the Check to the Defect
+
+The catalogue above is broad enough that the practical question stops being "which patterns exist" and becomes "which one does this defect need". Choosing badly is expensive in a specific way: the wrong pattern usually still passes, so the team believes the defect class is covered when nothing is watching it.
+
+The selection rule is to work backwards from the *symptom a consumer would report*, not forwards from the data. A tile with a hairline white seam, a routing query that returns no path, a dashboard whose totals moved by four per cent — each of those maps to exactly one pattern family, and to a different one than intuition suggests.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 292" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A mapping from five consumer-visible symptoms to the test pattern that catches each one. A hairline seam between rendered polygons maps to gap detection under topology rules, not to geometry validity. A route that returns no path maps to connectivity and dangle detection. Totals that shifted by a few per cent map to attribute and metadata checks on the aggregating field. Features that vanish after an export map to cross-format parity testing. A query that used to return in milliseconds and now takes seconds maps to scale and performance validation. Each row also names the pattern teams reach for by mistake.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="292" fill="var(--bg)"/>
+  <title>From reported symptom to the pattern that actually catches it</title>
+  <desc>Five rows. A hairline seam between adjacent rendered polygons is caught by gap detection in topology rules, while teams commonly reach for geometry validity, which passes because each polygon is individually valid. A routing query returning no path is caught by connectivity and dangle detection, while teams reach for validity again. Aggregate totals shifting by a few per cent are caught by attribute and metadata checks on the aggregating field, while teams reach for geometry comparison. Features disappearing after an export are caught by cross-format parity testing, while teams reach for schema validation, which passes because the schema is unchanged. A query slowing from milliseconds to seconds is caught by scale and performance validation, while teams reach for correctness assertions, which stay green.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">SYMPTOM A CONSUMER REPORTS</text>
+    <text x="330" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">PATTERN THAT CATCHES IT</text>
+    <text x="596" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">WHAT TEAMS TRY FIRST</text>
+    <line x1="8" y1="26" x2="812" y2="26" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="52" font-size="11" fill="currentColor">Hairline seam between polygons</text>
+    <rect x="330" y="36" width="248" height="24" rx="5" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="344" y="52" font-size="10.5" font-weight="bold" fill="currentColor">gap detection · topology rules</text>
+    <text x="596" y="52" font-size="10" fill="currentColor">geometry validity — each part is valid</text>
+    <text x="8" y="96" font-size="11" fill="currentColor">Route returns no path</text>
+    <rect x="330" y="80" width="248" height="24" rx="5" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="344" y="96" font-size="10.5" font-weight="bold" fill="currentColor">connectivity · dangle detection</text>
+    <text x="596" y="96" font-size="10" fill="currentColor">geometry validity — lines are fine</text>
+    <text x="8" y="140" font-size="11" fill="currentColor">Totals moved by a few per cent</text>
+    <rect x="330" y="124" width="248" height="24" rx="5" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="344" y="140" font-size="10.5" font-weight="bold" fill="currentColor">attribute + metadata checks</text>
+    <text x="596" y="140" font-size="10" fill="currentColor">geometry comparison — unchanged</text>
+    <text x="8" y="184" font-size="11" fill="currentColor">Features vanish after export</text>
+    <rect x="330" y="168" width="248" height="24" rx="5" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="344" y="184" font-size="10.5" font-weight="bold" fill="currentColor">cross-format parity testing</text>
+    <text x="596" y="184" font-size="10" fill="currentColor">schema validation — schema is same</text>
+    <text x="8" y="228" font-size="11" fill="currentColor">Query now takes seconds</text>
+    <rect x="330" y="212" width="248" height="24" rx="5" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="344" y="228" font-size="10.5" font-weight="bold" fill="currentColor">scale + performance validation</text>
+    <text x="596" y="228" font-size="10" fill="currentColor">correctness suite — still green</text>
+    <line x1="8" y1="252" x2="812" y2="252" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="272" font-size="10.5" fill="currentColor">Every entry in the right-hand column passes while the defect is live. That is the whole cost of choosing the pattern by intuition instead of by symptom.</text>
+  </g>
+</svg>
+
+Two selection heuristics fall out of that table. First, **a defect between features is never caught by a per-feature check**. Validity, ring orientation, and vertex count are properties of one geometry; gaps, overlaps, and dangles are properties of a set. Any symptom described with the word "between" belongs to the topology family regardless of how the geometry looks in isolation. Second, **a defect that appears on the way out is a parity defect, not a geometry defect**. If the data is right in the pipeline and wrong in the artefact, the fault is in serialisation — driver limits, field truncation, dimensionality loss — and the check must run on the written file, not on the in-memory frame that produced it.
+
+The third heuristic is temporal rather than structural: **if the symptom is "it used to be fine", the check you need is a comparison against a baseline**, not an absolute assertion. Absolute thresholds catch data that was never acceptable; baselines catch data that has drifted. Most production spatial regressions are the second kind, which is why a pattern catalogue without a drift-comparison layer keeps letting the same class through.
+
+## Frequently Asked Questions
+
+### How many of these patterns does a new pipeline actually need on day one?
+
+Three: schema and CRS contract, per-feature validity, and one parity check on the primary output format. That combination catches the overwhelming majority of first-year defects and takes an afternoon to write. Topology rules, performance validation, and drift baselines earn their place once the pipeline has consumers whose complaints tell you which ones matter.
+
+### Who should own a pattern once it is written?
+
+The team whose deployment it blocks, not the team who wrote it. A gate owned by a platform group but blocking a data team's merges accumulates exceptions until it is effectively advisory, because the people paying the cost have no authority over the threshold. Handing ownership to the blocked team, with the platform group owning the mechanism rather than the rule, keeps the incentive aligned: they can change the threshold, and they also carry the incident when it turns out to have been too loose.
+
+### Can a pattern be too strict?
+
+Yes, and the symptom is distinctive: the rule fails often, every failure is dismissed after investigation, and engineers develop a habit of re-running the job. That habit is the real damage, because it generalises — once a team learns that a red build sometimes means nothing, they stop reading the other red builds too. A rule whose false-positive rate exceeds its true-positive rate is worse than no rule, and the correct response is to demote it to a metric until its threshold can be defended from measured data rather than from intuition.
+
+### Should patterns run against the whole dataset or a sample?
+
+Contract and validity checks run against everything, because they are linear and cheap. Set-level topology checks run against everything in the nightly tier and against a spatially coherent *subset* pre-merge — coherent being the important word, since sampling random features destroys adjacency and makes gap detection meaningless. Sample by tile or administrative area, never by row.
+
+### What is the right granularity for a failure message?
+
+One feature identifier, one rule name, one measured value, and one threshold. That is enough to reproduce without re-running, and it survives being pasted into a ticket. Messages that dump geometry are unreadable; messages that say only "topology check failed" force a local re-run, which is the slowest possible feedback path.
+
+### How do these patterns interact with the data contract upstream?
+
+They are its enforcement arm, and the contract should be the single source for the thresholds they use. When both the producer's tests and the consumer's gates read the same versioned contract file, a change is negotiated once rather than discovered twice. Where no contract exists, these patterns end up defining one implicitly — which works, but leaves the producer learning your requirements from a failed build.
+
+### How do you stop the catalogue from growing faster than anyone can maintain it?
+
+By tying every pattern to an incident or a contract clause, and retiring the ones that trace to neither. A pattern added because it seemed prudent has no owner and no evidence behind its thresholds, so when it fails nobody can say whether the data or the rule is wrong. A pattern added because a specific defect reached production has both, and its failure message can cite the incident. Reviewing the catalogue once or twice a year and deleting the rules that never fired — or that only ever fired falsely — keeps it small enough to reason about.
+
+### Do these patterns apply to raster data as well as vector?
+
+The framework transfers; the predicates do not. Contract checks become band count, dtype, nodata value, and geotransform. Validity becomes finite-value and mask consistency. Topology becomes grid alignment and tile-edge continuity. Parity becomes a comparison across compression and overview settings. The categories survive because they describe *what can go wrong in a pipeline*, but every assertion inside them has a different implementation for gridded data.
+
+### Which pattern is most often missing entirely?
+
+Cross-format parity. Teams validate thoroughly in memory and then write the result through a driver with silent limits — a ten-character field name cap, no support for a dimension, a coordinate precision default — and never read the artefact back. The check is trivial to add and catches a class nothing else can see.
+
 ## Security and Governance
 
 Spatial validation workflows handle untrusted geometry and sensitive location data, so the patterns themselves must be security-aware. WKT, WKB, and GeoJSON payloads arriving from external sources are untrusted input: a validation job that interpolates raw WKT into a SQL string is exposing a spatial injection surface, so server-side checks must use parameterized queries (`psycopg2` placeholders, never string formatting) and reject geometries that exceed vertex or size limits before parsing. Governance applies validation rigor by data classification: cadastral boundaries and routing networks warrant the full topology and round-trip suite, while a coarse environmental raster may only need schema and bounds checks. Coordinate-level data frequently constitutes PII, so audit trails must record who validated which dataset, and validation output must not leak precise coordinates into logs that cross a trust boundary. These scoping and access-control rules are the boundary conditions every pattern executes within, and they should be defined once and inherited, not re-litigated per test.
@@ -250,6 +334,7 @@ Spatial Test Pattern Design & Implementation turns geospatial QA from a reactive
 
 ## Related
 
+- [Raster and Grid Assertions](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/raster-and-grid-assertions/)
 - [Geometry Validation Patterns](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/geometry-validation-patterns/) — detecting and repairing invalid geometries before indexing.
 - [Attribute & Metadata Checks](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/attribute-metadata-checks/) — type safety, CRS contracts, and ISO 19115 compliance.
 - [Topology Rule Enforcement](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/topology-rule-enforcement/) — gap, overlap, and shared-boundary validation via DE-9IM.

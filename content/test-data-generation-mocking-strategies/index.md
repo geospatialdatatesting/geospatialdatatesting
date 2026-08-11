@@ -28,6 +28,7 @@ Production spatial testing requires a fundamental shift from ad-hoc sample files
 
 <figure class="diagram">
 <svg class="tdg-svg" viewBox="0 0 980 320" role="img" aria-labelledby="tdg-flow-title tdg-flow-desc" preserveAspectRatio="xMidYMid meet">
+  <rect class="svg-bg" x="0" y="0" width="980" height="320" fill="var(--bg)"/>
   <title id="tdg-flow-title">Canonical test-data generation flow</title>
   <desc id="tdg-flow-desc">A schema contract and a deterministic seed feed a programmatic generator, which fans out to three modalities — synthetic vectors, mock rasters, and edge-case geometries — that converge on a single ephemeral fixture; the fixture is validated against its own contract and then torn down.</desc>
   <style>
@@ -201,6 +202,42 @@ Fixture versioning follows the artifact, not the test. Each generation run emits
 
 How aggressively each stage scales its fixtures is governed by the [GIS test pyramid](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/) and bounded by the [scoping rules for map data validation](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/): unit tests consume tiny in-memory fixtures, integration tests consume scoped synthetic layers, and end-to-end tests consume scaled-down snapshots that preserve schema complexity without full-dataset cost.
 
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Where determinism can leak out of a supposedly seeded generator. Four sources are shown feeding the same generation run: an unseeded random module used somewhere in the call chain, the current timestamp used as an identifier or attribute, dictionary or set iteration order in older interpreters, and any use of the process id or hostname. Each produces a fixture whose bytes differ between runs even though a seed was set. The remedy shown is to pass one explicit generator object through the whole call chain and to derive every value from it.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="250" fill="var(--bg)"/>
+  <title>Four leaks that defeat a seeded generator</title>
+  <desc>A central generation run receives four contaminating inputs. The first is a call to the global random module somewhere deep in the call chain that was never seeded. The second is the current time used as an identifier, a filename or a timestamp attribute. The third is iteration order over a set or dictionary whose ordering is not guaranteed. The fourth is any use of the process identifier or hostname, typically in a temporary path. Each is drawn as a dashed input marked non-reproducible. The remedy panel states the rule: construct one explicit generator object, pass it down the entire call chain, and derive every value including identifiers and timestamps from it or from the versioned config.</desc>
+  <g font-family="sans-serif">
+    <rect x="300" y="96" width="200" height="58" rx="9" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="400" y="120" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">generation run</text>
+    <text x="400" y="138" text-anchor="middle" font-size="9.5" fill="currentColor">seed = 20260810</text>
+    <rect x="8" y="26" width="212" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="24" y="44" font-size="10.5" font-weight="bold" fill="currentColor">unseeded global random</text>
+    <text x="24" y="60" font-size="9.5" fill="currentColor">called deep in the chain</text>
+    <rect x="8" y="80" width="212" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="24" y="98" font-size="10.5" font-weight="bold" fill="currentColor">current timestamp</text>
+    <text x="24" y="114" font-size="9.5" fill="currentColor">as id, filename or attribute</text>
+    <rect x="8" y="134" width="212" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="24" y="152" font-size="10.5" font-weight="bold" fill="currentColor">set / dict iteration order</text>
+    <text x="24" y="168" font-size="9.5" fill="currentColor">not guaranteed for sets</text>
+    <rect x="8" y="188" width="212" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="24" y="206" font-size="10.5" font-weight="bold" fill="currentColor">pid or hostname</text>
+    <text x="24" y="222" font-size="9.5" fill="currentColor">usually via a temp path</text>
+    <g stroke="var(--accent-amber, currentColor)" stroke-width="1.4">
+      <path d="M220 47 C 270 47, 260 110, 294 112" fill="none"/><polygon points="289,107 299,113 288,117" fill="var(--accent-amber, currentColor)" stroke="none"/>
+      <line x1="220" y1="101" x2="294" y2="118"/><polygon points="289,113 299,119 288,123" fill="var(--accent-amber, currentColor)" stroke="none"/>
+      <line x1="220" y1="155" x2="294" y2="134"/><polygon points="288,129 299,133 289,139" fill="var(--accent-amber, currentColor)" stroke="none"/>
+      <path d="M220 209 C 270 209, 260 146, 294 140" fill="none"/><polygon points="288,135 299,139 289,145" fill="var(--accent-amber, currentColor)" stroke="none"/>
+    </g>
+    <rect x="556" y="80" width="236" height="90" rx="9" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="674" y="106" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">The remedy</text>
+    <text x="572" y="128" font-size="10" fill="currentColor">one explicit generator object,</text>
+    <text x="572" y="146" font-size="10" fill="currentColor">threaded through the call chain</text>
+    <text x="572" y="162" font-size="10" fill="currentColor">ids and times derived from it</text>
+    <line x1="500" y1="125" x2="550" y2="125" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <polygon points="545,120 555,125 545,130" fill="var(--brand, currentColor)" stroke="none"/>
+  </g>
+</svg>
+
 ## CI/CD Integration & Observability
 
 Embedding generation into automated pipelines demands strict lifecycle management and parallel-execution safety. Python-based runners combine `pytest` fixtures with `tempfile`/`contextlib` to guarantee deterministic setup and teardown, and pair synthetic outputs with schema-assertion libraries and spatial-predicate checks before any artifact is promoted.
@@ -251,6 +288,64 @@ Observability turns generation from a black box into a measured stage. Emit metr
 
 A consistent log schema makes a regression attributable: a jump in `topology_invalid` or `precision_drift_max` is immediately tied to a seed, a CRS, and a library version, which is the same evidence the version-pinning policy depends on.
 
+## The Fixture Lifecycle
+
+A fixture is not a file; it is an artefact with a lifecycle, and the discipline of managing that lifecycle is what separates a suite that stays trustworthy from one that quietly stops testing anything. Five stages, each with an obligation.
+
+**Specify.** The fixture exists to provoke a named defect class or to represent a named contract. Writing that down — in the generator, next to the fixture, in a sentence — is what lets a future reader delete it safely when the defect class becomes impossible.
+
+**Generate.** Deterministically, from a seeded generator and a versioned configuration, so the same inputs produce identical bytes on any machine. Anything captured rather than generated inherits provenance and privacy obligations it will keep forever.
+
+**Address.** Hash the serialised content — geometry, CRS, attribute table — so a test can prove which spatial state it ran against. A fixture referenced by filename alone tells you nothing about what it contained on the day a test passed.
+
+**Version.** Alongside the code that consumes it, so a change to the fixture and the change to the assertion arrive in the same commit. Fixtures kept in a separate repository drift out of step and produce failures nobody can attribute.
+
+**Retire.** When the defect class it provokes is prevented by construction, or when the contract it represents no longer exists. A suite that only accumulates fixtures gets slower every quarter while its coverage stays flat.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 262" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="The five-stage lifecycle of a test fixture with the obligation attached to each stage. Specify records which defect class or contract the fixture exists for. Generate produces it deterministically from a seed and a versioned config. Address hashes the serialised content so a run can prove what it tested against. Version stores it alongside the consuming code so fixture and assertion change together. Retire removes it when the defect class becomes impossible. A return arrow from retire to specify marks the cycle, and a note warns that a suite which never retires fixtures grows slower without growing coverage.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="262" fill="var(--bg)"/>
+  <title>Five stages of a fixture's life, and what each one owes</title>
+  <desc>Five stages arranged left to right with arrows between them. Specify: name the defect class or contract the fixture exists to exercise, so it can later be deleted safely. Generate: build it deterministically from a seed and a versioned configuration so bytes are identical on any machine. Address: hash the serialised geometry, coordinate reference system and attributes so a passing run can prove which state it ran against. Version: keep it beside the consuming code so a fixture change and an assertion change land in the same commit. Retire: delete it once the defect it provokes is prevented by construction. A dashed arrow returns from retire to specify. A footer warns that a suite which never retires fixtures grows slower every quarter while its coverage stays flat.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="40" width="150" height="76" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="83" y="66" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">Specify</text>
+    <text x="83" y="86" text-anchor="middle" font-size="9.5" fill="currentColor">name the defect class</text>
+    <text x="83" y="102" text-anchor="middle" font-size="9.5" fill="currentColor">or the contract</text>
+    <rect x="176" y="40" width="150" height="76" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="251" y="66" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">Generate</text>
+    <text x="251" y="86" text-anchor="middle" font-size="9.5" fill="currentColor">seeded · versioned config</text>
+    <text x="251" y="102" text-anchor="middle" font-size="9.5" fill="currentColor">identical bytes anywhere</text>
+    <rect x="344" y="40" width="150" height="76" rx="8" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="419" y="66" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">Address</text>
+    <text x="419" y="86" text-anchor="middle" font-size="9.5" fill="currentColor">hash geometry + CRS</text>
+    <text x="419" y="102" text-anchor="middle" font-size="9.5" fill="currentColor">+ attribute table</text>
+    <rect x="512" y="40" width="150" height="76" rx="8" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="587" y="66" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">Version</text>
+    <text x="587" y="86" text-anchor="middle" font-size="9.5" fill="currentColor">beside the consuming code</text>
+    <text x="587" y="102" text-anchor="middle" font-size="9.5" fill="currentColor">one commit, both changes</text>
+    <rect x="680" y="40" width="132" height="76" rx="8" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="746" y="66" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">Retire</text>
+    <text x="746" y="86" text-anchor="middle" font-size="9.5" fill="currentColor">defect now impossible</text>
+    <text x="746" y="102" text-anchor="middle" font-size="9.5" fill="currentColor">by construction</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.6">
+      <line x1="158" y1="78" x2="170" y2="78"/><polygon points="165,73 175,78 165,83" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="326" y1="78" x2="338" y2="78"/><polygon points="333,73 343,78 333,83" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="494" y1="78" x2="506" y2="78"/><polygon points="501,73 511,78 501,83" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="662" y1="78" x2="674" y2="78"/><polygon points="669,73 679,78 669,83" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <path d="M746 116 C 746 162, 83 162, 83 120" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <polygon points="78,124 88,124 83,116" fill="currentColor" stroke="none"/>
+    <text x="415" y="180" text-anchor="middle" font-size="10" fill="currentColor">the class comes back in a new form &#8212; specify it again</text>
+    <line x1="8" y1="204" x2="812" y2="204" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="224" font-size="10.5" fill="currentColor">The stage teams skip is the last one. A suite that only ever adds fixtures gets slower every quarter while its coverage stays flat —</text>
+    <text x="8" y="242" font-size="10.5" fill="currentColor">and the fixtures nobody dares delete are exactly the ones whose purpose was never written down at stage one.</text>
+  </g>
+</svg>
+
+The retire stage has a useful trigger that is easy to automate: a fixture whose test has not failed in two years, against a defect class that a constraint or a type now prevents, is a candidate for deletion. Reviewing that list once a year takes an hour and is the only mechanism most suites have for getting smaller.
+
+The address stage is the one that pays off unexpectedly. When a test fails on a runner and passes locally, the first question is whether the two ran against the same data — and a content hash answers it in seconds rather than through an afternoon of comparing files. It also makes the fixture cache safe: a cache keyed on the hash can never serve stale content, because different content is a different key.
+
 ## Security and Governance
 
 Synthetic data is the strongest privacy control a spatial QA program has, but only if the generation boundary is enforced. Mock environments must never inherit production credentials, network routes, or write permissions — the guarantees detailed under [security boundaries in spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/) apply directly to the generation stage. Ephemeral runners should provision read-only roles, block outbound production endpoints by network policy, and rotate any mock credentials at pipeline initialization.
@@ -268,6 +363,7 @@ For authoritative validity definitions, consult the [OGC Simple Features specifi
 ## Related
 
 * [Synthetic Vector Data Generation](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/synthetic-vector-data-generation/) — deterministic point, line, and polygon fixtures.
+* [Fixture Versioning and Provenance](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/fixture-versioning-and-provenance/) — hashing, storing, and attributing the fixtures a suite depends on.
 * [Raster Mocking Techniques](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/raster-mocking-techniques/) — in-memory multi-band, DEM, and time-series mocks.
 * [Edge Case Spatial Data Creation](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/edge-case-spatial-data-creation/) — slivers, dateline crossings, and topology violations.
 * [Great Expectations Spatial Expectations](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/great-expectations-spatial-expectations/) — declarative CRS, schema, and geometry contracts as a suite.

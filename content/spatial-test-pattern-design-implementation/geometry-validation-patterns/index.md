@@ -14,6 +14,7 @@ math: true
 A geometry validation pattern is a reusable, deterministic check that interrogates one structural property of a spatial feature — its validity, ring closure, orientation, precision, or minimum size — and returns a pass/fail verdict under an explicit tolerance model. These patterns matter because geometric corruption is silent: a polygon can be byte-identical to its source yet self-intersecting, a feature can satisfy its schema yet carry a sub-millimetre sliver that breaks every spatial index downstream, and a reprojected ring can collapse to fewer vertices than the OGC model permits. This page sits directly beneath [Spatial Test Pattern Design & Implementation](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/), the implementation layer of the [core geospatial QA architecture](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/), and catalogues the geometry-level patterns that form the first hard gate before topology, attribute, or service checks run. It is written for GIS QA engineers, data engineers, Python developers, and platform teams who need geometry checks that behave identically on a laptop and a constrained CI runner.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 276" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Taxonomy tree of geometry validation patterns. The root splits into three families. Structural integrity, which asks whether a geometry is well-formed, covers is_valid, ring closure, minimum vertices, self-intersection and orientation. Precision and tolerance, which asks whether a geometry is stable under floating point, covers set_precision grid snap, sliver area floor, Hausdorff drift and area delta. Coordinate dimensionality, which asks whether a geometry carries the expected components, covers empty or null, mixed Z or M, and 2D versus 3D.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="276" fill="var(--bg)"/>
   <title>The three families of geometry validation pattern and their representative checks</title>
   <desc>A root node, "Geometry validation patterns", branches across a distribution bus to three family boxes. Structural integrity resolves to is_valid, ring closure, minimum vertices, self-intersection and orientation. Precision and tolerance resolves to set_precision snapping, sliver area floor, Hausdorff drift and area delta. Coordinate dimensionality resolves to empty or null, mixed Z or M, and 2D versus 3D.</desc>
   <g font-family="sans-serif">
@@ -90,6 +91,7 @@ When you need to bound how far any vertex moved after a snap or reprojection —
 $$d_H(A, B) = \max\left\{ \sup_{a \in A} \inf_{b \in B} d(a, b),\ \sup_{b \in B} \inf_{a \in A} d(a, b) \right\}$$
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 250" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Four canonical geometry defects and the check that catches each. A self-intersecting bowtie polygon is caught by is_valid. An unclosed ring, where the first and last vertices do not meet, fails an exact first-equals-last equality check. A thin sliver fragment between two parcels is caught by an area floor. A duplicate-vertex spike of near-zero area is removed by simplify or vertex de-duplication.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="250" fill="var(--bg)"/>
   <title>The four canonical geometry defects and the predicate that catches each</title>
   <desc>Four panels. Panel one shows a bowtie polygon whose edges cross at a marked point, caught by is_valid. Panel two shows a square ring left open along its base, with the unmet first and last vertices marked, failing a first-equals-last equality test. Panel three shows two parcels separated by a highlighted thin sliver fragment below the area floor. Panel four shows a rectangle with a near-zero-area spike rising to a marked duplicate vertex, removed by simplify or de-duplication.</desc>
   <g font-family="sans-serif">
@@ -362,6 +364,7 @@ Geometry validation earns its keep only when it runs automatically, deterministi
 - **Artifact generation:** emit machine-readable verdicts (JSON or Parquet) plus a spatial error layer such as `invalid_features.geojson` for QA triage.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 292" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Horizontal geometry validation pipeline. Ingestion flows into a structural gate that runs validity, ring closure and null checks pre-merge, then into a precision and sliver gate that runs snap and area-floor checks nightly, then into a topology handoff for relational checks, and finally to serving. The precision and sliver gate also branches downward to write two artifacts, a structured verdict log in JSON or Parquet and an invalid_features.geojson error layer.">
+  <rect class="svg-bg" x="0" y="0" width="840" height="292" fill="var(--bg)"/>
   <title>Geometry validation wired into CI as ordered gates with an artifact side branch</title>
   <desc>A left-to-right pipeline: Ingestion, then a Structural gate (validity, closure, null) labelled pre-merge, then a Precision and sliver gate (snap, area floor) and a Topology handoff (relational checks) labelled nightly or full sync, then Serving. A downward branch from the precision and sliver gate feeds a bus that writes two artifacts: a verdict log in JSON or Parquet and an invalid_features.geojson error layer.</desc>
   <g font-family="sans-serif">
@@ -435,6 +438,7 @@ Geometry validation patterns give an engineer a decision procedure: identify whi
 
 ## Related Pages
 
+- [Repairing Invalid Geometries with make_valid Safely](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/geometry-validation-patterns/repairing-invalid-geometries-with-make-valid-safely/)
 - [Topology Rule Enforcement](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/topology-rule-enforcement/)
 - [Attribute & Metadata Checks](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/attribute-metadata-checks/)
 - [Cross-Format Parity Testing](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/cross-format-parity-testing/)

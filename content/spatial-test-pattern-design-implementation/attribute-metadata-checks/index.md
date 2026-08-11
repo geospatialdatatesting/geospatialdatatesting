@@ -15,6 +15,7 @@ Attribute and metadata checks are the contract layer within [Spatial Test Patter
 The governing principle is *schema-as-code*: validation rules are declarative artifacts, version-controlled alongside the pipeline, evaluated deterministically, and decoupled from any single execution engine so the same contract runs against PostGIS, GeoParquet, GeoPackage, or a Shapefile. Like the [strict tolerance thresholds](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/setting-up-spatial-tolerance-thresholds-in-assertions/) that govern geometric assertions, attribute thresholds — acceptable null rates, numeric drift bounds, enum sets — are parameters, never hard-coded literals buried inside a check.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 270" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Taxonomy tree of the attribute and metadata contract. The root splits into per-feature attribute checks and per-dataset metadata checks. Attribute checks fan into type and domain, nullability and cardinality, cross-field business logic, and CRS or SRID declaration. Metadata checks fan into required-field completeness, lineage and checksum provenance, and standards conformance.">
+  <rect class="svg-bg" x="0" y="0" width="1000" height="270" fill="var(--bg)"/>
   <title>Taxonomy of attribute and metadata checks</title>
   <desc>A top-down tree. The root node, the attribute and metadata contract, branches into two category nodes: attribute checks evaluated per feature, and metadata checks evaluated per dataset. The attribute category fans down to four leaf checks — type and domain, nullability and cardinality, cross-field business logic, and CRS or SRID declaration. The metadata category fans down to three leaf checks — required-field completeness, lineage and checksum provenance, and standards conformance.</desc>
   <g font-family="sans-serif">
@@ -171,6 +172,42 @@ def missing_metadata(record: dict) -> set:
     return ISO_19115_MANDATORY - present
 ```
 
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 274" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="How three ways of expressing absence behave differently through the same aggregation. A true null is skipped by an average, so the result is correct but the row count drops silently. A sentinel value of minus nine thousand nine hundred and ninety-nine is treated as a real measurement, so the average is dragged far below any plausible value. An empty string in a numeric column fails type coercion, so the whole load aborts. The recommended treatment is to convert every sentinel to a null at ingestion, assert that no sentinel survives, and record the converted count as a metric.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="274" fill="var(--bg)"/>
+  <title>Null, sentinel and empty string through the same average</title>
+  <desc>Three parallel paths from a source column into the same average calculation. The null path is skipped by the aggregate, giving an arithmetically correct answer but a quietly reduced denominator that hides missing data. The sentinel path, carrying minus nine thousand nine hundred and ninety-nine, is treated as a genuine measurement and pulls the average far below any plausible value. The empty-string path fails type coercion outright and aborts the load. Beneath the three, a recommended treatment converts sentinels to nulls at ingestion, asserts that none survive, and emits the converted count as a metric so that silent absence becomes visible.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">HOW ABSENCE IS ENCODED</text>
+    <text x="300" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">THROUGH avg(value)</text>
+    <text x="560" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">CONSEQUENCE</text>
+    <line x1="8" y1="26" x2="792" y2="26" stroke-width="1" stroke-dasharray="3 3"/>
+    <rect x="8" y="36" width="150" height="40" rx="7" stroke-width="1.4" stroke="var(--brand, currentColor)"/>
+    <text x="83" y="61" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">NULL</text>
+    <text x="300" y="61" font-size="10.5" fill="currentColor">skipped by the aggregate</text>
+    <text x="560" y="55" font-size="10" fill="currentColor">answer correct, denominator</text>
+    <text x="560" y="70" font-size="10" fill="currentColor">silently smaller</text>
+    <rect x="8" y="90" width="150" height="40" rx="7" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="83" y="115" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">&#8722;9999</text>
+    <text x="300" y="115" font-size="10.5" fill="currentColor">counted as a measurement</text>
+    <text x="560" y="109" font-size="10" fill="currentColor">average dragged below any</text>
+    <text x="560" y="124" font-size="10" fill="currentColor">plausible value</text>
+    <rect x="8" y="144" width="150" height="40" rx="7" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="83" y="169" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">&#34;&#34; (empty)</text>
+    <text x="300" y="169" font-size="10.5" fill="currentColor">type coercion fails</text>
+    <text x="560" y="163" font-size="10" fill="currentColor">load aborts &#8212; the only one</text>
+    <text x="560" y="178" font-size="10" fill="currentColor">that announces itself</text>
+    <g stroke="currentColor" stroke-width="1.4">
+      <line x1="166" y1="56" x2="290" y2="56"/><polygon points="285,51 295,56 285,61" fill="currentColor" stroke="none"/>
+      <line x1="166" y1="110" x2="290" y2="110"/><polygon points="285,105 295,110 285,115" fill="currentColor" stroke="none"/>
+      <line x1="166" y1="164" x2="290" y2="164"/><polygon points="285,159 295,164 285,169" fill="currentColor" stroke="none"/>
+    </g>
+    <line x1="8" y1="200" x2="792" y2="200" stroke-width="1" stroke-dasharray="3 3"/>
+    <rect x="8" y="212" width="784" height="52" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="234" font-size="11" font-weight="bold" fill="currentColor">Treatment: convert every declared sentinel to NULL at ingestion, assert no sentinel survives, and emit the converted count as a metric.</text>
+    <text x="24" y="254" font-size="10.5" fill="currentColor">The metric is the point — it turns the first row&#8217;s silent denominator change into a number somebody can watch.</text>
+  </g>
+</svg>
+
 ## Lineage, provenance, and checksum verification
 
 Lineage validation detects silent corruption and unauthorized modification between pipeline stages. The pattern computes a `SHA-256` digest of each source artifact at ingestion, embeds it in the metadata record, and re-verifies it before any downstream stage consumes the file. A mismatch means the bytes changed in transit — a partial upload, a re-serialization, or tampering — regardless of what the file extension claims.
@@ -312,6 +349,46 @@ Attribute and metadata checks are the earliest hard gate in the pipeline, slotti
 - **Pre-merge and ingestion gates.** Run the contract as a pre-commit hook on fixture changes and as a required check in the orchestration DAG (Airflow, Prefect, Dagster, or GitHub Actions). Reject non-compliant payloads at the ingestion edge: route valid features to staging and quarantine failures with their structured `(feature_id, rule_code)` payload rather than dropping them silently.
 - **Schema-drift monitoring.** Version the contract object and diff it across runs. Alert on unexpected column additions, type mutations, or a deprecated field reappearing — drift in the *schema* is as significant as a row-level violation, and a versioned expectation suite makes the change reviewable in a pull request.
 - **Observability and pinned runtimes.** Emit pass/fail ratios, per-column null distributions, and check latency to OpenTelemetry or Prometheus for SLO tracking, and pin the native stack (GDAL, PROJ, libgeos) in the runner image so type inference and CRS resolution behave identically between local and CI. Idempotent, side-effect-free checks make safe retries and parallel reprocessing trivial.
+
+## Attribute Defects the Geometry Suite Will Never See
+
+The reason this family needs its own gate is that its failures are invisible to every geometric predicate. Each of the defects below leaves the geometry untouched and perfectly valid, which is exactly why they survive into production and are found by a confused analyst rather than by CI.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 288" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Five attribute defects that leave geometry valid, with the consumer symptom each produces. A duplicated feature identifier makes joins fan out and totals inflate. A sentinel value such as minus nine thousand nine hundred and ninety-nine treated as real data drags averages far below zero. A silently widened enumeration lets an unmapped category fall out of a dashboard. A unit change from hectares to square metres multiplies a column by ten thousand. A truncated field name after a driver round-trip breaks every downstream reference by name. In all five cases the geometry validity check passes.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="288" fill="var(--bg)"/>
+  <title>Five attribute defects, all with valid geometry</title>
+  <desc>Five rows, each naming an attribute defect, the symptom a consumer reports, and the assertion that catches it. Duplicate feature identifier: joins fan out and totals inflate; caught by a uniqueness assertion. Sentinel value treated as data: averages collapse towards a large negative number; caught by declaring sentinels and asserting they are absent or converted. Enumeration widened upstream: rows vanish from a grouped report; caught by asserting the value set against the declared domain. Unit change from hectares to square metres: a column jumps by a factor of ten thousand; caught by a range assertion tied to the declared unit. Field name truncated by a driver: downstream lookups by name fail; caught by asserting the schema after the write rather than before. A footer records that geometry validity passes in every one of the five cases.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">ATTRIBUTE DEFECT</text>
+    <text x="290" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">WHAT THE CONSUMER SEES</text>
+    <text x="576" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">ASSERTION THAT CATCHES IT</text>
+    <line x1="8" y1="26" x2="812" y2="26" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="52" font-size="11" font-weight="bold" fill="currentColor">Duplicate feature id</text>
+    <text x="290" y="52" font-size="10.5" fill="currentColor">joins fan out, totals inflate</text>
+    <rect x="576" y="36" width="236" height="24" rx="5" stroke-width="1.4" stroke="var(--brand, currentColor)"/>
+    <text x="590" y="52" font-size="10" fill="currentColor">uniqueness on the id column</text>
+    <text x="8" y="96" font-size="11" font-weight="bold" fill="currentColor">Sentinel read as data</text>
+    <text x="290" y="96" font-size="10.5" fill="currentColor">averages collapse to &#8722;9999</text>
+    <rect x="576" y="80" width="236" height="24" rx="5" stroke-width="1.4" stroke="var(--brand, currentColor)"/>
+    <text x="590" y="96" font-size="10" fill="currentColor">declared sentinels absent</text>
+    <text x="8" y="140" font-size="11" font-weight="bold" fill="currentColor">Enumeration widened</text>
+    <text x="290" y="140" font-size="10.5" fill="currentColor">rows vanish from a grouped report</text>
+    <rect x="576" y="124" width="236" height="24" rx="5" stroke-width="1.4" stroke="var(--accent-blue, currentColor)"/>
+    <text x="590" y="140" font-size="10" fill="currentColor">value set within declared domain</text>
+    <text x="8" y="184" font-size="11" font-weight="bold" fill="currentColor">Unit changed upstream</text>
+    <text x="290" y="184" font-size="10.5" fill="currentColor">a column jumps by 10 000&#215;</text>
+    <rect x="576" y="168" width="236" height="24" rx="5" stroke-width="1.4" stroke="var(--accent-blue, currentColor)"/>
+    <text x="590" y="184" font-size="10" fill="currentColor">range bound tied to the unit</text>
+    <text x="8" y="228" font-size="11" font-weight="bold" fill="currentColor">Field name truncated</text>
+    <text x="290" y="228" font-size="10.5" fill="currentColor">lookups by name return nothing</text>
+    <rect x="576" y="212" width="236" height="24" rx="5" stroke-width="1.4" stroke="var(--accent-purple, currentColor)"/>
+    <text x="590" y="228" font-size="10" fill="currentColor">schema asserted after the write</text>
+    <line x1="8" y1="250" x2="812" y2="250" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="270" font-size="10.5" fill="currentColor">In all five rows the geometry is valid and every topological predicate passes. That is the entire argument for a separate attribute gate.</text>
+  </g>
+</svg>
+
+The last row is worth singling out because it is the one that a well-run in-memory suite still misses. Field-name truncation happens *in the driver during the write*, so a schema assertion against the `GeoDataFrame` passes and the artefact on disk is nonetheless wrong. The assertion has to read the written file back, which is the same discipline cross-format parity testing applies to geometry — and the reason attribute checks and parity checks are usually written together even though they belong to different families.
 
 ## Common failure modes and gotchas
 

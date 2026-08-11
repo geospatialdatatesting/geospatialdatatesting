@@ -12,11 +12,6 @@
       </span>
     </a>
 
-    <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Toggle navigation menu">
-      {{ icon("menu", "nav-toggle__open") }}
-      {{ icon("close", "nav-toggle__close") }}
-    </button>
-
     <nav class="primary-nav" id="primary-nav" aria-label="Primary">
       <ul class="primary-nav__list">
         <li>
@@ -27,12 +22,24 @@
         {% for s in sections %}
         {%- set active = (topSection == s.url) -%}
         <li>
-          <a class="nav-link {{ 'is-active' if active }}" href="{{ site.url }}{{ s.url }}" {{ 'aria-current=page' if active }} style="--accent: {{ s.color }}">
+          <a class="nav-link {{ 'is-active' if active }}" href="{{ site.url }}{{ s.url }}" {{ 'aria-current=page' if active }} style="--accent-lt: {{ s.color }}; --accent-dk: {{ s.colorDark }}">
             {{ icon(s.icon, "nav-link__icon") }}<span>{{ s.label }}</span>
           </a>
         </li>
         {% endfor %}
       </ul>
     </nav>
+
+    <div class="site-header__tools">
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch colour theme">
+        {{ icon("moon", "theme-toggle__light") }}
+        {{ icon("sun", "theme-toggle__dark") }}
+      </button>
+
+      <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Toggle navigation menu">
+        {{ icon("menu", "nav-toggle__open") }}
+        {{ icon("close", "nav-toggle__close") }}
+      </button>
+    </div>
   </div>
 </header>

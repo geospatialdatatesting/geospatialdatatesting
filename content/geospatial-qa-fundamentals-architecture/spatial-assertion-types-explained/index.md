@@ -14,6 +14,7 @@ math: true
 A spatial assertion is the smallest deterministic unit of geospatial validation: a single, reproducible check that translates a spatial business rule into a pass/fail predicate. Getting this taxonomy right matters because spatial data fails in ways ordinary data does not — a geometry can be byte-identical yet topologically invalid, a coordinate can be "correct" yet drift by a metre after reprojection, and an attribute can satisfy its schema while silently carrying the wrong datum. This page sits directly beneath [Geospatial QA Fundamentals & Architecture](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/) and classifies every spatial assertion into three families — topological/relational, geometric/coordinate, and attribute/metadata — then shows the version-correct Python and PostGIS code to implement each, how they slot into CI gates, and the spatial edge cases that break them. Choosing the right family for a rule is the difference between a suite that catches real regressions and one that drowns engineers in flaky, false-positive failures.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 300" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Taxonomy tree splitting spatial assertions into three families. Topological and relational assertions cover contains, intersects and disjoint. Geometric and coordinate assertions cover vertices, bounds and area or length. Attribute and metadata assertions cover schema, CRS or SRID, and units.">
+  <rect class="svg-bg" x="0" y="0" width="780" height="300" fill="var(--bg)"/>
   <title>The three families of spatial assertion and their representative predicates</title>
   <desc>A root node, "Spatial assertions", branches to three family boxes. The topological and relational family resolves to contains, intersects and disjoint. The geometric and coordinate family resolves to vertices, bounds and area or length. The attribute and metadata family resolves to schema, CRS or SRID, and units.</desc>
   <g font-family="sans-serif">
@@ -93,6 +94,7 @@ Shape-similarity assertions instead bound the directed Hausdorff distance betwee
 $$d_H(A, B) = \max\left\{ \sup_{a \in A} \inf_{b \in B} d(a, b),\ \sup_{b \in B} \inf_{a \in A} d(a, b) \right\}$$
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 330" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flowchart for choosing a spatial assertion. Start from a spatial rule and ask what it constrains. If it constrains how geometries relate, use a topological assertion whose tolerance strategy is a DE-9IM pattern with an exact boolean and no epsilon. If it constrains shape or coordinate position, use a geometric assertion bounded by an area-delta or Hausdorff epsilon. If it constrains fields, CRS or units, use an attribute assertion checked against an exact contract match.">
+  <rect class="svg-bg" x="0" y="0" width="780" height="330" fill="var(--bg)"/>
   <title>Choosing topological, geometric or attribute assertions from what a rule constrains</title>
   <desc>A spatial rule is classified by the question "what does the rule constrain?". The relationship branch leads to a topological assertion enforced by a DE-9IM pattern as an exact boolean with no epsilon. The shape-and-coordinate branch leads to a geometric assertion bounded by an area-delta or Hausdorff epsilon. The fields-CRS-units branch leads to an attribute assertion verified against an exact contract match.</desc>
   <g font-family="sans-serif">
@@ -291,6 +293,88 @@ Pin the spatial stack so the database and Python sides agree: differing GEOS bui
 Spatial assertions earn their keep only when they run automatically, deterministically and observably. Wire the three families into CI as ordered [spatial quality gates](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/) — metadata and validity first (fast, fail-fast), then geometric tolerance checks, then any expensive cross-engine joins — so a missing CRS short-circuits the run before a million-vertex Hausdorff comparison ever starts. Pin `libgeos` and `PROJ` in the [container image](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/containerized-gis-test-runtimes/pinning-gdal-proj-versions-in-docker-test-images/) so the geometry engine is bitwise reproducible across runners; an unpinned PROJ grid shift will move coordinates by metres between builds and manifest as a flaky tolerance failure.
 
 Serialize every assertion outcome to structured logs (JSON or Parquet) — the failing predicate, the observed value, the threshold, and the CRS — so DevOps can track failure rates and geometry degradation over time rather than re-reading console output. Reproducible fixtures are the other half of this: the [mocking geospatial data for tests](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/) approach supplies the empty geometries, null-CRS tags and malformed WKB payloads these gates must survive, and the [security boundaries in spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/) controls keep a hostile WKT payload from exploiting the parser inside the runner.
+
+## Composing Assertions: Order Changes the Answer
+
+Individual assertions are easy; the errors that survive review come from the order they run in. A spatial check is a small pipeline of its own — normalise, then compare — and getting the stages the wrong way round produces a test that is confidently wrong rather than merely failing.
+
+Three orderings are worth committing to memory. **Validity before relation**: DE-9IM predicates are undefined on invalid input, so `contains` against a self-intersecting polygon returns a result GEOS never promised. Repair or reject first. **CRS normalisation before any metric assertion**: comparing a distance in degrees against a budget in metres is not a loose test, it is a meaningless one; align the CRS before the arithmetic, never after. **Snapping before equality**: two geometries that differ only in the last representable digit are equal for every practical purpose, and only a precision snap makes that judgement reproducible across engine builds.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A normalisation pipeline that must run before any comparison, and the failure each stage prevents. Stage one resolves and aligns the CRS, preventing a unit mismatch where a degree budget is compared against metres. Stage two repairs or rejects invalid geometry, preventing an undefined DE-9IM result. Stage three snaps coordinates to a precision grid, preventing engine-dependent inequality in the last digit. Only after all three does the comparison stage run its topological, metric or attribute assertion. A note warns that reordering any stage produces a test that passes for the wrong reason.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="300" fill="var(--bg)"/>
+  <title>Normalise, then compare — and what each stage prevents</title>
+  <desc>Four stages left to right. Stage one aligns the coordinate reference system and prevents the failure where a tolerance expressed in metres is compared against a distance measured in degrees. Stage two repairs or rejects invalid geometry and prevents relational predicates from returning results that are undefined on invalid input. Stage three snaps coordinates to a precision grid and prevents last-digit inequality that differs between engine builds. Stage four is the comparison itself, choosing a topological, metric or attribute assertion. Beneath each of the first three stages is the specific defect it removes, and a footer states that reordering the stages yields tests that pass for the wrong reason.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">NORMALISE</text>
+    <text x="628" y="20" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">COMPARE</text>
+    <rect x="8" y="32" width="180" height="62" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="98" y="56" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">1 · Align CRS</text>
+    <text x="98" y="73" text-anchor="middle" font-size="9.5" fill="currentColor">resolve declared vs actual</text>
+    <text x="98" y="87" text-anchor="middle" font-size="9.5" fill="currentColor">project to the budget&#8217;s unit</text>
+    <rect x="212" y="32" width="180" height="62" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="302" y="56" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">2 · Repair or reject</text>
+    <text x="302" y="73" text-anchor="middle" font-size="9.5" fill="currentColor">is_valid + explain_validity</text>
+    <text x="302" y="87" text-anchor="middle" font-size="9.5" fill="currentColor">quarantine what will not repair</text>
+    <rect x="416" y="32" width="180" height="62" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="506" y="56" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">3 · Snap precision</text>
+    <text x="506" y="73" text-anchor="middle" font-size="9.5" fill="currentColor">set_precision(grid_size)</text>
+    <text x="506" y="87" text-anchor="middle" font-size="9.5" fill="currentColor">grid in CRS units</text>
+    <rect x="628" y="32" width="184" height="62" rx="8" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <text x="720" y="56" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">4 · Assert</text>
+    <text x="720" y="73" text-anchor="middle" font-size="9.5" fill="currentColor">topological · metric</text>
+    <text x="720" y="87" text-anchor="middle" font-size="9.5" fill="currentColor">attribute · schema</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.6">
+      <line x1="188" y1="63" x2="206" y2="63"/><polygon points="201,58 211,63 201,68" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="392" y1="63" x2="410" y2="63"/><polygon points="405,58 415,63 405,68" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="596" y1="63" x2="622" y2="63"/><polygon points="617,58 627,63 617,68" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <text x="8" y="130" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">SKIP THIS STAGE AND YOU GET</text>
+    <rect x="8" y="142" width="180" height="70" rx="8" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="98" y="166" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">Unit mismatch</text>
+    <text x="98" y="184" text-anchor="middle" font-size="9.5" fill="currentColor">0.01 read as degrees</text>
+    <text x="98" y="199" text-anchor="middle" font-size="9.5" fill="currentColor">&#8776; 1 km of slack</text>
+    <rect x="212" y="142" width="180" height="70" rx="8" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="302" y="166" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">Undefined predicate</text>
+    <text x="302" y="184" text-anchor="middle" font-size="9.5" fill="currentColor">contains() on a bowtie</text>
+    <text x="302" y="199" text-anchor="middle" font-size="9.5" fill="currentColor">answer GEOS never promised</text>
+    <rect x="416" y="142" width="180" height="70" rx="8" stroke-width="1.3" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="506" y="166" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">Last-digit inequality</text>
+    <text x="506" y="184" text-anchor="middle" font-size="9.5" fill="currentColor">green locally, red in CI</text>
+    <text x="506" y="199" text-anchor="middle" font-size="9.5" fill="currentColor">differs by GEOS build</text>
+    <g stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3">
+      <line x1="98" y1="94" x2="98" y2="140"/>
+      <line x1="302" y1="94" x2="302" y2="140"/>
+      <line x1="506" y1="94" x2="506" y2="140"/>
+    </g>
+    <line x1="8" y1="240" x2="812" y2="240" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="260" font-size="10.5" fill="currentColor">Reordering is not a style choice. Snapping after comparison, or asserting before repair, produces a suite that passes for the wrong reason —</text>
+    <text x="8" y="276" font-size="10.5" fill="currentColor">the most expensive kind of green, because nobody goes looking for it.</text>
+  </g>
+</svg>
+
+A fourth ordering rule is less obvious and catches teams late: **assert the cheap contract before the expensive geometry**. A CRS or schema mismatch invalidates every geometric result that follows, so running the geometry suite first means burning minutes to produce failures that are all downstream of one cheap check. Ordering assertions by cost, with the contract layer first, turns a long red build into a fast, accurate one.
+
+## Frequently Asked Questions
+
+### When should an assertion use a tolerance rather than exact equality?
+
+Whenever the value has passed through floating-point arithmetic — which in practice means any coordinate that has been projected, buffered, simplified, or read back from a format with limited precision. Exact equality is appropriate for identifiers, geometry types, CRS codes, and counts. If you find yourself writing an exact comparison on a coordinate, the value has either not been transformed at all or the test is about to become flaky.
+
+### Is a topological assertion always preferable to a coordinate one?
+
+Usually, because topology is what downstream consumers actually depend on and it is stable under harmless vertex changes. The exception is when vertex identity itself is the contract — round-tripping through a format that must preserve coordinates exactly, or verifying that a simplification did *not* run. In those cases assert on the coordinates, and say in the test name why.
+
+### How do I assert something is unchanged without snapshotting the whole geometry?
+
+Assert on a small set of invariants rather than on bytes: geometry type, vertex count, bounds within tolerance, area within a relative epsilon, and a topological equality check against the reference. That set catches every meaningful change while remaining readable in a diff, which is the property a serialised snapshot loses the moment it grows past a few lines.
+
+### Do DE-9IM pattern strings buy anything over the named predicates?
+
+They buy precision at boundaries. The named predicates bundle common patterns, and the bundling is where the surprises live — most notably that `contains` is false when the inner geometry touches the outer boundary. When a rule genuinely cares about boundary-touching cases, spelling out the intersection matrix pattern documents the intent in a way `contains` never can, and it stops a future reader from "simplifying" it back to the wrong predicate.
+
+### What is the right response to an assertion that fails only in CI?
+
+Treat it as an environment difference until proven otherwise, and compare engine versions before touching the assertion. The overwhelmingly common causes are an unpinned GEOS or PROJ build, a missing grid file present on the developer machine, and an unordered result that happened to be stable locally. Widening the tolerance to make CI green converts a reproducibility bug into a permanent loss of sensitivity.
 
 ## Common Failure Modes and Gotchas
 

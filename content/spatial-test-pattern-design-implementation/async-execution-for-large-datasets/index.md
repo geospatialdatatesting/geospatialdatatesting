@@ -15,6 +15,7 @@ Async execution is the throughput pattern within [Spatial Test Pattern Design & 
 The core idea is that concurrency must never change the verdict. An async pipeline that produces different pass/fail results depending on scheduling order is not a faster validator — it is a non-deterministic one. Everything below is organized around preserving exact, reproducible verdicts while scaling horizontally.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 320" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flowchart for choosing an async execution strategy. An I/O-bound validation rule maps to asyncio coroutines; a CPU-bound rule branches on memory headroom to either a ProcessPoolExecutor when memory is ample or a hybrid orchestrator when memory is tight.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="320" fill="var(--bg)"/>
   <title>Choosing an async execution strategy</title>
   <desc>A validation rule applied to a chunk reaches a first decision: is the work I/O-bound or CPU-bound. I/O-bound work (asset retrieval, format reads) routes to asyncio coroutines with a Semaphore bound. CPU-bound work (topology, CRS) reaches a second decision on memory headroom: ample memory routes to a ProcessPoolExecutor with cpu_count workers, tight memory routes to a hybrid orchestrator that pairs a process pool with a bounded queue and backpressure.</desc>
   <defs>
@@ -63,7 +64,8 @@ The core idea is that concurrency must never change the verdict. An async pipeli
 
 The runtime shape that carries this is a streaming producer/consumer pipeline: a chunker partitions the dataset, a bounded queue paces the work, a fixed pool of workers validates each chunk, and a result sink aggregates verdicts while feeding memory pressure back to the chunker.
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 290" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Streaming validation pipeline. A large dataset is partitioned by a chunker, paced through a bounded queue, fanned out to three worker coroutines, and aggregated into a result sink; the sink feeds a backpressure signal back to the chunker when memory crosses its threshold.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 44 832 227" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Streaming validation pipeline. A large dataset is partitioned by a chunker, paced through a bounded queue, fanned out to three worker coroutines, and aggregated into a result sink; the sink feeds a backpressure signal back to the chunker when memory crosses its threshold.">
+  <rect class="svg-bg" x="-6" y="44" width="832" height="227" fill="var(--bg)"/>
   <title>Streaming async validation pipeline with backpressure</title>
   <desc>Left to right: a large dataset feeds a chunker that partitions by spatial index or feature count. The chunker pushes into a bounded queue with a maxsize of N. The queue fans out to three worker coroutines that each validate a chunk. The workers converge on a result sink that records pass, fail, and metrics. A dashed feedback arrow runs from the sink back to the chunker, labelled memory over threshold and backpressure, pausing enqueue until in-flight chunks drain.</desc>
   <defs>
@@ -299,6 +301,48 @@ Platform and DevOps teams should treat async spatial validation as a first-class
 - **Retry and circuit breaking** — apply exponential backoff to transient I/O failures (object-store throttling, network timeouts) and a circuit breaker to fail fast when a downstream service degrades, preserving runner capacity instead of burning the CI budget on doomed retries.
 
 For fixtures large enough to exercise this path, generate them with the [test data generation and mocking strategies](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/) patterns rather than copying production extracts into the repo.
+
+## Where the Concurrency Limit Should Actually Come From
+
+The number passed to a semaphore is usually chosen by feel, and that is why so many async validation pipelines either crawl or fall over. The limit is not a preference; it is derived from whichever resource the workload is actually bounded by, and the three cases give three different formulas.
+
+For an **I/O-bound** stage — reading tiles from object storage, querying a remote service — the limit is set by the downstream system's tolerance, not by your machine. Start from the connection pool size or the provider's concurrent-request budget, and stay below it; exceeding it converts a fast pipeline into a source of throttling errors and retries that make the stage slower than a serial one. For a **CPU-bound** stage the ceiling is core count, and the useful number is cores minus one so the event loop stays responsive. For a **memory-bound** stage the limit is the container memory divided by the peak footprint of a single unit of work, which for geometry means the largest partition rather than the average one.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 262" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Three formulas for a concurrency limit, one per bottleneck. For an I/O-bound stage the limit comes from the downstream connection pool or request budget, and exceeding it produces throttling and retries. For a CPU-bound stage the limit is core count minus one, leaving the event loop responsive; exceeding it produces context-switch thrash. For a memory-bound stage the limit is the container memory divided by the peak footprint of the largest partition, and exceeding it produces an out-of-memory kill that presents as a vanished worker. A footer notes that the binding constraint is the smallest of the three, so all three must be computed.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="262" fill="var(--bg)"/>
+  <title>Deriving the concurrency limit from the binding resource</title>
+  <desc>Three cards, one per bottleneck. The I/O-bound card gives the limit as the downstream pool size or request budget, and names throttling and retry storms as the symptom of exceeding it. The CPU-bound card gives the limit as core count minus one and names context-switch thrash as the symptom. The memory-bound card gives the limit as container memory divided by the peak footprint of the largest partition, and names an out-of-memory kill, which appears as a worker that simply vanished, as the symptom. A footer states that the effective limit is the minimum of the three, so a pipeline that computes only one of them will eventually be limited by a resource it never measured.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="26" width="252" height="164" rx="9" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="134" y="52" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">I/O-bound</text>
+    <text x="24" y="82" font-size="10.5" font-weight="bold" fill="currentColor">limit = downstream pool size</text>
+    <text x="24" y="102" font-size="10" fill="currentColor">or the provider&#8217;s request budget</text>
+    <text x="24" y="130" font-size="10" font-weight="bold" fill="currentColor" letter-spacing=".03em">EXCEEDING IT GIVES</text>
+    <text x="24" y="150" font-size="10" fill="currentColor">throttling, then a retry storm</text>
+    <text x="24" y="170" font-size="10" fill="currentColor">slower than running serially</text>
+    <rect x="274" y="26" width="252" height="164" rx="9" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="400" y="52" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">CPU-bound</text>
+    <text x="290" y="82" font-size="10.5" font-weight="bold" fill="currentColor">limit = cores &#8722; 1</text>
+    <text x="290" y="102" font-size="10" fill="currentColor">one core left for the event loop</text>
+    <text x="290" y="130" font-size="10" font-weight="bold" fill="currentColor" letter-spacing=".03em">EXCEEDING IT GIVES</text>
+    <text x="290" y="150" font-size="10" fill="currentColor">context-switch thrash</text>
+    <text x="290" y="170" font-size="10" fill="currentColor">throughput falls as limit rises</text>
+    <rect x="540" y="26" width="252" height="164" rx="9" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="666" y="52" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Memory-bound</text>
+    <text x="556" y="82" font-size="10.5" font-weight="bold" fill="currentColor">limit = memory / peak partition</text>
+    <text x="556" y="102" font-size="10" fill="currentColor">largest partition, not the mean</text>
+    <text x="556" y="130" font-size="10" font-weight="bold" fill="currentColor" letter-spacing=".03em">EXCEEDING IT GIVES</text>
+    <text x="556" y="150" font-size="10" fill="currentColor">an OOM kill</text>
+    <text x="556" y="170" font-size="10" fill="currentColor">reads as &#8220;the worker vanished&#8221;</text>
+    <line x1="8" y1="212" x2="792" y2="212" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="232" font-size="10.5" fill="currentColor">The effective limit is the minimum of the three. A pipeline that computes only one of them is eventually bounded by a resource nobody measured —</text>
+    <text x="8" y="250" font-size="10.5" fill="currentColor">and the memory case is the one that fails without an error message you can search for.</text>
+  </g>
+</svg>
+
+Because the effective limit is the minimum of the three, a pipeline should compute all three and take the smallest, rather than tuning whichever one it happens to have measured. The values also move independently over time: a storage provider raises its request budget, a runner gets more cores, a dataset grows so the largest partition doubles. Deriving the limit at start-up from configuration and observed machine properties, rather than hard-coding a literal, means the pipeline adapts instead of quietly running at yesterday's ceiling.
+
+The memory case deserves the "largest partition, not the mean" caveat because spatial data is heavily skewed. A country-level dataset partitioned by administrative area has one partition containing a capital city with two orders of magnitude more geometry than the median. Sizing concurrency from the average produces a pipeline that runs beautifully for hours and then dies on the one partition that mattered — and because an out-of-memory kill leaves no traceback, the symptom is a job that simply stops, which is the hardest failure mode to attribute.
 
 ## Common failure modes and gotchas
 

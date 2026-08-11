@@ -12,8 +12,24 @@
   <title>{% if isHome %}{{ site.name }}{% else %}{{ pageTitle }} · {{ site.shortName }}{% endif %}</title>
   <meta name="description" content="{{ pageDescription }}">
   <link rel="canonical" href="{{ canonical }}">
-  <meta name="theme-color" content="{{ site.themeColor }}">
-  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="{{ site.themeColor }}" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1a18" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+
+  {#- Runs before first paint: a stored choice wins, otherwise the OS preference
+      decides and no data-theme is set, so the CSS media query stays in charge. -#}
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem("theme");
+        if (stored === "dark" || stored === "light") {
+          document.documentElement.setAttribute("data-theme", stored);
+        }
+      } catch (e) {
+        /* private mode / storage blocked — fall back to the OS preference */
+      }
+    })();
+  </script>
   <meta name="robots" content="{% if noindex %}noindex, follow{% else %}index, follow{% endif %}">
   <meta name="generator" content="Eleventy">{% if author %}
   <meta name="author" content="{{ author }}">{% endif %}

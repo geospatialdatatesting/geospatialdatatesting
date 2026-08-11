@@ -21,7 +21,7 @@ description: "Production-grade spatial data testing: pytest-geo assertions, Grea
 
     <div class="hero__cta">
       {% for s in sections %}
-      <a class="cta-btn" href="{{ site.url }}{{ s.url }}" style="--accent: {{ s.color }}">
+      <a class="cta-btn" href="{{ site.url }}{{ s.url }}" style="--accent-lt: {{ s.color }}; --accent-dk: {{ s.colorDark }}">
         <span class="cta-btn__icon">{{ icon(s.icon) }}</span>
         <span class="cta-btn__text">
           <span class="cta-btn__label">{{ s.label }}</span>
@@ -56,6 +56,14 @@ description: "Production-grade spatial data testing: pytest-geo assertions, Grea
       synthetic and edge-case data that keeps your suite fast, reproducible and honest,
       then wire it all into CI/CD quality gates that block spatial regressions on every
       pull request.
+    </p>
+    <p>
+      The library now goes deeper still: <strong>coordinate reference system testing</strong>
+      for datum shifts and PROJ grid availability, <strong>raster and grid assertions</strong>
+      for band statistics and nodata handling, <strong>fixture versioning and provenance</strong>
+      for the artefacts your suite depends on, and — once the suite is green — the
+      <strong>observability and benchmarking</strong> practices that keep it fast, honest and
+      measurable release after release.
     </p>
   </div>
 </section>
@@ -92,13 +100,105 @@ description: "Production-grade spatial data testing: pytest-geo assertions, Grea
   </div>
 </section>
 
+<section class="start-here" aria-labelledby="go-deeper-heading">
+  <div class="container">
+    <h2 class="section-heading" id="go-deeper-heading">Go deeper</h2>
+    <p class="start-here__lede">
+      Once the basics hold, these are the areas where spatial suites actually break —
+      reference systems, rasters, fixture provenance, and the runtime behaviour of the
+      suite itself.
+    </p>
+
+    {%- set deeper = [
+      {
+        "group": "Coordinate reference system testing",
+        "url": "/geospatial-qa-fundamentals-architecture/coordinate-reference-system-testing/",
+        "items": [
+          "/geospatial-qa-fundamentals-architecture/coordinate-reference-system-testing/testing-datum-shifts-with-pyproj-transformer/",
+          "/geospatial-qa-fundamentals-architecture/coordinate-reference-system-testing/asserting-crs-round-trip-accuracy-in-pytest/",
+          "/geospatial-qa-fundamentals-architecture/coordinate-reference-system-testing/detecting-missing-proj-grid-files-in-ci/"
+        ]
+      },
+      {
+        "group": "Raster and grid assertions",
+        "url": "/spatial-test-pattern-design-implementation/raster-and-grid-assertions/",
+        "items": [
+          "/spatial-test-pattern-design-implementation/raster-and-grid-assertions/asserting-raster-band-statistics-in-pytest/",
+          "/spatial-test-pattern-design-implementation/raster-and-grid-assertions/testing-nodata-and-mask-handling-in-rasterio/",
+          "/spatial-test-pattern-design-implementation/raster-and-grid-assertions/comparing-resampled-rasters-with-tolerance/"
+        ]
+      },
+      {
+        "group": "Fixture versioning and provenance",
+        "url": "/test-data-generation-mocking-strategies/fixture-versioning-and-provenance/",
+        "items": [
+          "/test-data-generation-mocking-strategies/fixture-versioning-and-provenance/hashing-spatial-fixtures-for-content-addressed-storage/",
+          "/test-data-generation-mocking-strategies/fixture-versioning-and-provenance/managing-large-spatial-fixtures-with-git-lfs/",
+          "/test-data-generation-mocking-strategies/fixture-versioning-and-provenance/recording-fixture-provenance-metadata-in-ci/"
+        ]
+      },
+      {
+        "group": "Observability and metrics",
+        "url": "/ci-cd-spatial-quality-gates/spatial-test-observability-and-metrics/",
+        "items": [
+          "/ci-cd-spatial-quality-gates/spatial-test-observability-and-metrics/emitting-opentelemetry-spans-from-spatial-tests/",
+          "/ci-cd-spatial-quality-gates/spatial-test-observability-and-metrics/tracking-geometry-drift-as-a-service-level-objective/",
+          "/ci-cd-spatial-quality-gates/spatial-test-observability-and-metrics/detecting-flaky-spatial-tests-with-rerun-statistics/"
+        ]
+      },
+      {
+        "group": "Performance benchmarking",
+        "url": "/ci-cd-spatial-quality-gates/performance-benchmarking-spatial-suites/",
+        "items": [
+          "/ci-cd-spatial-quality-gates/performance-benchmarking-spatial-suites/benchmarking-spatial-joins-with-pytest-benchmark/",
+          "/ci-cd-spatial-quality-gates/performance-benchmarking-spatial-suites/setting-runtime-budgets-for-spatial-test-suites/",
+          "/ci-cd-spatial-quality-gates/performance-benchmarking-spatial-suites/profiling-geos-predicate-hot-paths/"
+        ]
+      },
+      {
+        "group": "Newest guides",
+        "url": "",
+        "items": [
+          "/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/scoping-test-database-roles-for-postgis-suites/",
+          "/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/stubbing-wms-and-wfs-services-in-integration-tests/",
+          "/spatial-test-pattern-design-implementation/geometry-validation-patterns/repairing-invalid-geometries-with-make-valid-safely/",
+          "/spatial-test-pattern-design-implementation/topology-rule-enforcement/validating-shared-boundaries-between-adjacent-polygons/",
+          "/spatial-test-pattern-design-implementation/cross-format-parity-testing/testing-geopackage-vs-flatgeobuf-round-trips/",
+          "/test-data-generation-mocking-strategies/synthetic-vector-data-generation/seeding-deterministic-geometry-with-numpy-generator/",
+          "/test-data-generation-mocking-strategies/great-expectations-spatial-expectations/building-a-spatial-expectation-suite-for-geopackages/",
+          "/ci-cd-spatial-quality-gates/github-actions-spatial-testing/matrix-testing-across-gdal-and-proj-versions/"
+        ]
+      }
+    ] -%}
+
+    {% for block in deeper %}
+    <h3 class="start-here__group">
+      {% if block.url %}<a href="{{ site.url }}{{ block.url }}">{{ block.group }}</a>{% else %}{{ block.group }}{% endif %}
+    </h3>
+    <ul class="start-here__grid">
+      {% for url in block.items %}
+      {%- set t = url | pageTitle -%}
+      {% if t %}
+      <li class="start-here__item">
+        <a href="{{ site.url }}{{ url }}">
+          <span class="start-here__title">{{ t }}</span>
+          {{ icon("arrow", "start-here__arrow") }}
+        </a>
+      </li>
+      {% endif %}
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </div>
+</section>
+
 <section class="sections" aria-labelledby="explore-heading">
   <div class="container">
     <h2 class="section-heading" id="explore-heading">Explore the knowledge base</h2>
     <div class="section-cards">
       {% for s in sections %}
       {%- set children = s.url | childrenOf -%}
-      <article class="section-card" style="--accent: {{ s.color }}">
+      <article class="section-card" style="--accent-lt: {{ s.color }}; --accent-dk: {{ s.colorDark }}">
         <div class="section-card__head">
           <span class="section-card__icon">{{ icon(s.icon) }}</span>
           <h3 class="section-card__title"><a href="{{ site.url }}{{ s.url }}">{{ s.url | pageTitle }}</a></h3>

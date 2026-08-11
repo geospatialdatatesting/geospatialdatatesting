@@ -47,6 +47,7 @@ $$\tau = 10^{-d}, \quad d \le \texttt{COORDINATE\_PRECISION} - 1$$
 | field name truncation | `.dbf` | `[:10].upper()` | Mirrors driver behavior on GeoJSON keys |
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 430" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Data-flow diagram of the parity harness. A GeoJSON export and an ESRI Shapefile export are each read by geopandas.read_file, then both flow into one shared deterministic normalize pipeline with four stages: CRS harmonize via to_crs(4326), precision snap via set_precision with grid tolerance tau, schema coercion truncating field names to ten characters and filling nulls with empty strings, and a deterministic sort on WKT plus attributes. The single normalized output is checked by a tolerance-gated equals assertion: a result within tolerance passes as logical parity with serialization noise ignored, while a result beyond tolerance fails, catching real precision, schema or CRS data loss.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="430" fill="var(--bg)"/>
   <title>Both exports are read, normalized through one shared pipeline, then compared by a single tolerance-gated equals assertion</title>
   <desc>The GeoJSON export and the ESRI Shapefile export are each read by geopandas.read_file and merged into one shared normalize() pipeline. The pipeline runs four ordered stages — CRS harmonize to EPSG:4326, set_precision snap to grid tolerance tau, schema coercion (10-character field names, null filled with empty string), and a deterministic sort on WKT plus attributes — before a single tolerance-gated equals() assertion. Within tolerance the test passes as logical parity and ignores serialization noise; beyond tolerance it fails, flagging genuine precision, schema or CRS data loss.</desc>
   <g font-family="sans-serif">
@@ -202,6 +203,49 @@ async def read_parity_pair(geojson_path: str, shp_path: str) -> bool:
     return True
 ```
 
+### Normalising before comparing, in the right order
+
+Comparing the two formats directly always fails, because Shapefile has already changed things the moment it was written. A parity test therefore compares *normalised* views, and the normalisation has an order: apply the target format's known transformations to the source, then compare, rather than trying to undo them on the target.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 268" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A normalisation pipeline applied to the GeoJSON side before comparing against the Shapefile side. Field names are truncated to ten characters and checked for collisions; datetimes are reduced to dates; nulls in numeric columns are mapped to the sentinel the driver would write; and the geometry is snapped to the comparison grid. The Shapefile side is read back unchanged. Only after both sides have been brought to the same expressive level does the comparison run, so a difference means a real defect rather than a known format limitation.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="268" fill="var(--bg)"/>
+  <title>Normalise the richer side down, then compare</title>
+  <desc>Two inputs meet at a comparison step. The GeoJSON side passes through four normalisation stages that mirror what the Shapefile driver does: truncate field names to ten characters and detect collisions, reduce datetimes to dates, replace nulls in numeric columns with the sentinel the driver writes, and snap coordinates to the comparison grid. The Shapefile side is read back from disk with no transformation applied. The comparison then runs between the normalised GeoJSON view and the Shapefile as written. A footer notes that the alternative — attempting to reverse the driver's transformations on the Shapefile side — cannot work because truncation and null replacement destroy information.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="34" width="128" height="44" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="72" y="61" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">GeoJSON side</text>
+    <rect x="164" y="26" width="164" height="30" rx="6" stroke-width="1.3" stroke="var(--accent-blue, currentColor)"/>
+    <text x="176" y="46" font-size="10" fill="currentColor">names &#8594; 10 chars</text>
+    <rect x="164" y="62" width="164" height="30" rx="6" stroke-width="1.3" stroke="var(--accent-blue, currentColor)"/>
+    <text x="176" y="82" font-size="10" fill="currentColor">datetime &#8594; date</text>
+    <rect x="164" y="98" width="164" height="30" rx="6" stroke-width="1.3" stroke="var(--accent-blue, currentColor)"/>
+    <text x="176" y="118" font-size="10" fill="currentColor">null &#8594; driver sentinel</text>
+    <rect x="164" y="134" width="164" height="30" rx="6" stroke-width="1.3" stroke="var(--accent-blue, currentColor)"/>
+    <text x="176" y="154" font-size="10" fill="currentColor">snap to comparison grid</text>
+    <rect x="8" y="176" width="128" height="44" rx="7" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="72" y="197" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Shapefile</text>
+    <text x="72" y="212" text-anchor="middle" font-size="9" fill="currentColor">read back as written</text>
+    <rect x="392" y="80" width="150" height="60" rx="8" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="467" y="106" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">compare</text>
+    <text x="467" y="123" text-anchor="middle" font-size="9.5" fill="currentColor">same expressive level</text>
+    <rect x="586" y="80" width="206" height="60" rx="8" stroke-width="1.4"/>
+    <text x="602" y="104" font-size="10.5" font-weight="bold" fill="currentColor">a difference now means</text>
+    <text x="602" y="122" font-size="10.5" fill="currentColor">a defect, not a format limit</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.4">
+      <line x1="136" y1="52" x2="158" y2="42"/><polygon points="153,37 163,41 154,48" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="136" y1="58" x2="158" y2="76"/><polygon points="153,71 163,77 152,81" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="328" y1="41" x2="386" y2="92"/><polygon points="381,87 391,94 380,97" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="328" y1="149" x2="386" y2="126"/><polygon points="381,121 391,127 381,132" fill="var(--brand, currentColor)" stroke="none"/>
+      <path d="M136 198 C 300 198, 320 140, 386 128" fill="none"/><polygon points="381,123 391,129 381,133" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="542" y1="110" x2="580" y2="110"/><polygon points="575,105 585,110 575,115" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <line x1="8" y1="234" x2="792" y2="234" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="254" font-size="10.5" fill="currentColor">The reverse direction cannot work: truncation and null replacement destroy information, so there is nothing on the Shapefile side to undo them from.</text>
+  </g>
+</svg>
+
+The name-truncation stage carries a hidden requirement worth stating explicitly. Truncating to ten characters can produce collisions — `population_2020` and `population_2021` both become `population` — and the driver resolves them by appending a numeric suffix in an order that depends on column position. The normalisation must reproduce that resolution, and the test should additionally assert that no collision occurred at all, because a collision means two columns are now distinguished only by a positional suffix that will shift the next time the schema changes.
+
 ## Verification pattern
 
 Drive the harness from a `pytest` test that writes both formats from one in-memory frame, then asserts they survive the round trip. Force `COORDINATE_PRECISION=15` on the GeoJSON write so the driver does not pre-truncate the fixture below your tolerance grid:
@@ -222,6 +266,42 @@ async def test_geojson_shapefile_parity(tmp_path):
 ```
 
 A single `pytest -q tests/test_parity.py::test_geojson_shapefile_parity` run is the fast confirmation that normalization is doing its job: flip `COORDINATE_PRECISION` to `3` and the test should fail, proving the gate actually detects precision loss rather than passing vacuously.
+
+### Which divergences should fail, and which should only be recorded
+
+Not every difference between the two artefacts deserves a red build. Grading them once, in the test, is what keeps the gate credible — and it is a decision about the data's contract, not about the formats.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 264" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Divergences between a GeoJSON and a Shapefile output graded into three severities. Blocking failures are a changed feature count, a changed geometry type, a coordinate displacement beyond tolerance, and a lost or substituted coordinate reference system. Warnings are a field name truncated without collision, a datetime reduced to a date, and coordinate precision reduced but still inside tolerance. Recorded only are vertex order differences, ring winding differences and file size differences. The grading rule stated is that anything a downstream consumer can observe blocks, anything a producer should know about warns, and anything that is purely representational is recorded.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="264" fill="var(--bg)"/>
+  <title>Grading parity divergences by severity</title>
+  <desc>Three severity bands. The blocking band lists a changed feature count, a changed geometry type, coordinate displacement beyond the tolerance, and a lost or substituted coordinate reference system. The warning band lists a field name truncated without any collision, a datetime reduced to a date, and coordinate precision reduced while remaining inside tolerance. The recorded-only band lists vertex ordering differences, ring winding differences, and file size differences. A closing rule states the grading principle: anything a downstream consumer can observe blocks, anything the producer should know about warns, and anything purely representational is recorded without action.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="26" width="252" height="164" rx="9" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <text x="134" y="52" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Block the build</text>
+    <text x="24" y="80" font-size="10.5" fill="currentColor">feature count changed</text>
+    <text x="24" y="102" font-size="10.5" fill="currentColor">geometry type changed</text>
+    <text x="24" y="124" font-size="10.5" fill="currentColor">displacement &gt; tolerance</text>
+    <text x="24" y="146" font-size="10.5" fill="currentColor">CRS lost or substituted</text>
+    <text x="24" y="172" font-size="9.5" font-style="italic" fill="currentColor">a consumer would notice</text>
+    <rect x="274" y="26" width="252" height="164" rx="9" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="400" y="52" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Warn</text>
+    <text x="290" y="80" font-size="10.5" fill="currentColor">name truncated, no collision</text>
+    <text x="290" y="102" font-size="10.5" fill="currentColor">datetime reduced to date</text>
+    <text x="290" y="124" font-size="10.5" fill="currentColor">precision reduced, in tolerance</text>
+    <text x="290" y="172" font-size="9.5" font-style="italic" fill="currentColor">the producer should know</text>
+    <rect x="540" y="26" width="252" height="164" rx="9" stroke-width="1.4"/>
+    <text x="666" y="52" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Record only</text>
+    <text x="556" y="80" font-size="10.5" fill="currentColor">vertex order differs</text>
+    <text x="556" y="102" font-size="10.5" fill="currentColor">ring winding differs</text>
+    <text x="556" y="124" font-size="10.5" fill="currentColor">file size differs</text>
+    <text x="556" y="172" font-size="9.5" font-style="italic" fill="currentColor">purely representational</text>
+    <line x1="8" y1="212" x2="792" y2="212" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="232" font-size="10.5" font-weight="bold" fill="currentColor">The grading rule: block on what a consumer can observe, warn on what the producer should know, record what is only representation.</text>
+    <text x="8" y="252" font-size="10.5" fill="currentColor">Ungraded suites end up blocking on ring winding, which is how a parity gate earns a reputation for crying wolf and stops being read.</text>
+  </g>
+</svg>
+
+Ring winding is the canonical example of a difference that must not block. Shapefile specifies clockwise exterior rings while GeoJSON specifies counter-clockwise, so a correct conversion between them *always* reverses the winding. A suite that compares coordinate sequences directly reports every single feature as divergent, produces a report nobody can read, and gets disabled within a week. Comparing topologically — or normalising the winding before comparing — reduces that to zero findings and leaves the genuine defects visible.
 
 ## Failure modes and edge cases
 

@@ -24,6 +24,7 @@ A connection mock substitutes the transport layer (the socket, the cursor, the r
 The correct mental model is to mock *around* PostGIS — the network boundary, the test data provisioning, the credentials — while keeping a real, ephemeral spatial engine in the loop wherever a spatial predicate is asserted. This mirrors the guidance on [when to use unit vs integration tests in GIS](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/when-to-use-unit-vs-integration-tests-in-gis/): pure mocks belong only where no spatial operator is exercised.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 412" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flow for mocking a PostGIS test query. A test query reaches the question: does this case assert a spatial predicate? If no, route it to a lightweight psycopg2 or cursor mock that doubles the transport layer only and runs no spatial operator. If yes, route it to an ephemeral testcontainers PostGIS with a pinned image, then keep GEOS and PROJ pinned with a GiST index, round-trip geometry through WKB and assert within tolerance, and reset the connection pool with RESET ALL after every test.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="412" fill="var(--bg)"/>
   <title>Routing a PostGIS test: mock the transport only when no spatial predicate is asserted, otherwise keep a real ephemeral engine in the loop</title>
   <desc>A test query flows into a decision diamond asking whether the case asserts a spatial predicate. The NO branch goes left to a single psycopg2 or cursor mock that stands in for the transport layer only, running no ST_* operator. The YES branch goes right into a four-step stack: an ephemeral testcontainers PostGIS on a pinned image, GEOS and PROJ pinned with a GiST index, a WKB round-trip with tolerance-based assertions, and a per-test pool reset using RESET ALL.</desc>
   <g font-family="sans-serif">
@@ -77,6 +78,45 @@ The correct mental model is to mock *around* PostGIS — the network boundary, t
       <line x1="650" y1="352" x2="650" y2="368"/>
       <polygon points="645,363 650,373 655,363" fill="var(--brand, currentColor)" stroke="none"/>
     </g>
+  </g>
+</svg>
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 296" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A stack diagram showing what a mocked database driver leaves unexercised. The test calls SQLAlchemy, which calls the psycopg2 driver. A mock inserted at the driver boundary returns canned rows, so four layers below it never execute: the PostGIS SQL planner, the GEOS predicate engine, the GiST spatial index, and the SRID registry with its type coercion. Every spatial behaviour worth testing lives below the mock boundary.">
+  <rect class="svg-bg" x="0" y="0" width="780" height="296" fill="var(--bg)"/>
+  <title>The layers a driver-level mock removes from a PostGIS test</title>
+  <desc>A vertical stack. The top two layers, the test body and SQLAlchemy, run in both arrangements. Below them sits the psycopg2 driver, where a mock can be inserted. A dashed mock boundary line cuts the stack there, with canned rows returned to the left. Beneath the boundary sit four layers that a mock never executes: the PostGIS SQL planner and its cost decisions, the GEOS predicate engine that decides validity and relate results, the GiST index that determines which rows are visited and in what order, and the SRID registry that coerces types and enforces the CRS. A caption notes that the spatial behaviour under test lives entirely below the boundary.</desc>
+  <g font-family="sans-serif">
+    <rect x="176" y="10" width="330" height="40" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="341" y="35" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Test body · assertions</text>
+    <rect x="176" y="58" width="330" height="40" rx="7" stroke-width="1.4"/>
+    <text x="341" y="83" text-anchor="middle" font-size="12.5" fill="currentColor">SQLAlchemy 2.0 session</text>
+    <rect x="176" y="106" width="330" height="40" rx="7" stroke-width="1.4"/>
+    <text x="341" y="131" text-anchor="middle" font-size="12.5" fill="currentColor">psycopg2 driver</text>
+    <!-- mock boundary -->
+    <line x1="18" y1="158" x2="762" y2="158" stroke-width="1.6" stroke-dasharray="7 5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="18" y="153" font-size="10.5" font-weight="bold" fill="currentColor">mock boundary — canned rows returned here</text>
+    <text x="762" y="153" text-anchor="end" font-size="10.5" font-weight="bold" fill="currentColor">everything below is never executed</text>
+    <!-- unexercised layers -->
+    <rect x="18" y="172" width="176" height="56" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="106" y="195" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">SQL planner</text>
+    <text x="106" y="212" text-anchor="middle" font-size="9.5" fill="currentColor">cost · join order</text>
+    <rect x="206" y="172" width="176" height="56" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="294" y="195" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">GEOS predicates</text>
+    <text x="294" y="212" text-anchor="middle" font-size="9.5" fill="currentColor">is_valid · relate</text>
+    <rect x="394" y="172" width="176" height="56" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="482" y="195" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">GiST index</text>
+    <text x="482" y="212" text-anchor="middle" font-size="9.5" fill="currentColor">rows visited · order</text>
+    <rect x="582" y="172" width="180" height="56" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="672" y="195" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">SRID registry</text>
+    <text x="672" y="212" text-anchor="middle" font-size="9.5" fill="currentColor">type coercion · CRS</text>
+    <g stroke="currentColor" stroke-width="1.4">
+      <line x1="341" y1="50" x2="341" y2="56"/>
+      <line x1="341" y1="98" x2="341" y2="104"/>
+    </g>
+    <line x1="341" y1="146" x2="341" y2="170" stroke-width="1.4" stroke-dasharray="3 3"/>
+    <polygon points="336,164 346,164 341,172" fill="currentColor" stroke="none"/>
+    <text x="18" y="256" font-size="11" fill="currentColor">Each dashed box is a distinct source of spatial behaviour. A driver mock asserts that your code assembled a query —</text>
+    <text x="18" y="274" font-size="11" fill="currentColor">never that the query returns the right geometry, in the right CRS, in a stable order.</text>
   </g>
 </svg>
 
@@ -188,6 +228,54 @@ def test_point_roundtrip_is_stable(parcels):
     # tolerance-based equality, never == on coordinates
     assert equals_exact(p, back, tolerance=TOL_DEG)
 ```
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 236" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Lifecycle timeline for an ephemeral PostGIS test session. At session scope the container starts, the extension and schema are created, and deterministic fixtures are loaded — all once. At function scope each test opens a nested transaction, runs its assertions, and rolls back, so no test observes another test's writes. At session teardown the container is destroyed and no state survives.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="236" fill="var(--bg)"/>
+  <title>Session-scoped container, function-scoped rollback</title>
+  <desc>A left-to-right timeline split into two bands. The session band, executed once, contains four steps: start the pinned PostGIS container, create the PostGIS extension, apply the schema, and load deterministic fixtures. The function band repeats per test: begin a nested transaction, execute the query and assert, then roll back. An arrow returns from rollback to begin, marking the repeat. At the far right the session band resumes for teardown, destroying the container so no state survives the run. A caption states that the expensive work happens once and the isolation work happens per test.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">SESSION SCOPE — ONCE</text>
+    <rect x="8" y="30" width="150" height="46" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="83" y="50" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Start container</text>
+    <text x="83" y="66" text-anchor="middle" font-size="9.5" fill="currentColor">pinned image tag</text>
+    <rect x="176" y="30" width="140" height="46" rx="7" stroke-width="1.4"/>
+    <text x="246" y="50" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">CREATE EXTENSION</text>
+    <text x="246" y="66" text-anchor="middle" font-size="9.5" fill="currentColor">postgis</text>
+    <rect x="334" y="30" width="140" height="46" rx="7" stroke-width="1.4"/>
+    <text x="404" y="50" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Apply schema</text>
+    <text x="404" y="66" text-anchor="middle" font-size="9.5" fill="currentColor">SRID declared</text>
+    <rect x="492" y="30" width="150" height="46" rx="7" stroke-width="1.4"/>
+    <text x="567" y="50" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Load fixtures</text>
+    <text x="567" y="66" text-anchor="middle" font-size="9.5" fill="currentColor">seeded · versioned</text>
+    <rect x="660" y="30" width="152" height="46" rx="7" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="736" y="50" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Destroy container</text>
+    <text x="736" y="66" text-anchor="middle" font-size="9.5" fill="currentColor">teardown</text>
+    <text x="8" y="118" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">FUNCTION SCOPE — PER TEST</text>
+    <rect x="176" y="128" width="140" height="46" rx="7" stroke-width="1.4" stroke="var(--accent-blue, currentColor)"/>
+    <text x="246" y="148" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">BEGIN nested</text>
+    <text x="246" y="164" text-anchor="middle" font-size="9.5" fill="currentColor">savepoint</text>
+    <rect x="334" y="128" width="140" height="46" rx="7" stroke-width="1.4" stroke="var(--accent-blue, currentColor)"/>
+    <text x="404" y="148" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Query + assert</text>
+    <text x="404" y="164" text-anchor="middle" font-size="9.5" fill="currentColor">real GEOS · real index</text>
+    <rect x="492" y="128" width="150" height="46" rx="7" stroke-width="1.4" stroke="var(--accent-blue, currentColor)"/>
+    <text x="567" y="148" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">ROLLBACK</text>
+    <text x="567" y="164" text-anchor="middle" font-size="9.5" fill="currentColor">no writes escape</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.5">
+      <line x1="158" y1="53" x2="172" y2="53"/><polygon points="167,48 177,53 167,58" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="316" y1="53" x2="330" y2="53"/><polygon points="325,48 335,53 325,58" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="474" y1="53" x2="488" y2="53"/><polygon points="483,48 493,53 483,58" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="642" y1="53" x2="656" y2="53"/><polygon points="651,48 661,53 651,58" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="316" y1="151" x2="330" y2="151"/><polygon points="325,146 335,151 325,156" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="474" y1="151" x2="488" y2="151"/><polygon points="483,146 493,151 483,156" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <path d="M567 174 C 567 200, 246 200, 246 178" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <polygon points="241,182 251,182 246,174" fill="currentColor" stroke="none"/>
+    <text x="300" y="212" font-size="10" fill="currentColor">repeat per test — isolation without a restart</text>
+    <line x1="83" y1="78" x2="83" y2="126" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <line x1="736" y1="78" x2="736" y2="126" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <text x="8" y="230" font-size="10.5" fill="currentColor">The expensive work happens once per session; the isolation work happens once per test. Reversing that ratio is what makes database-backed suites feel slow.</text>
+  </g>
+</svg>
 
 ## Verification pattern
 

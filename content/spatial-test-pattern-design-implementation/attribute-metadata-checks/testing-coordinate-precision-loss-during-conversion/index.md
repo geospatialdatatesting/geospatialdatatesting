@@ -41,7 +41,8 @@ $$\Delta x = |x - \mathrm{f32}(x)| \le \tfrac{1}{2}\,\varepsilon_{32}\,|x|, \qqu
 
 In Web Mercator (`EPSG:3857`) a mid-latitude easting is on the order of $10^{7}$ metres, so the relative epsilon multiplies up to roughly $10^{7}\times\tfrac{1}{2}\varepsilon_{32}\approx 0.6$ m of worst-case drift — which is why projected coordinates are far more sensitive to float32 storage than geographic degrees. This is the core reason the verification step below asserts against an absolute metre tolerance rather than a digit count.
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 280" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Data-flow diagram of coordinate precision loss. A float64 source coordinate passes left to right through three lossy stages, each adding drift: a PROJ transform without a datum grid adds 0.1 to 2 metres of systematic offset, a float32 downcast in Arrow or Parquet adds about 0.6 metres in projected space, and GeoJSON serialization at 7 decimal places adds about 1.1 centimetres of quantization. The accumulated drift feeds a tolerance gate that asks whether it is at or below 0.01 metres, branching to a PASS outcome that stays within contract or a FAIL outcome that breaches the gate.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 92 1014 158" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Data-flow diagram of coordinate precision loss. A float64 source coordinate passes left to right through three lossy stages, each adding drift: a PROJ transform without a datum grid adds 0.1 to 2 metres of systematic offset, a float32 downcast in Arrow or Parquet adds about 0.6 metres in projected space, and GeoJSON serialization at 7 decimal places adds about 1.1 centimetres of quantization. The accumulated drift feeds a tolerance gate that asks whether it is at or below 0.01 metres, branching to a PASS outcome that stays within contract or a FAIL outcome that breaches the gate.">
+  <rect class="svg-bg" x="-4" y="92" width="1014" height="158" fill="var(--bg)"/>
   <title>Coordinate precision loss data flow with a tolerance gate</title>
   <desc>A horizontal pipeline. A float64 source coordinate, the accuracy contract, flows through three boxes in series. Stage one is a PROJ transform with no datum grid, contributing 0.1 to 2 metres of systematic offset. Stage two is a float32 downcast in Arrow or Parquet, contributing roughly 0.6 metres of worst-case drift in projected coordinates. Stage three is GeoJSON serialization at 7 decimal places per RFC 7946, contributing about 1.1 centimetres of quantization. The cumulative drift arrives at a diamond-shaped tolerance gate that tests whether it is less than or equal to 0.01 metres, splitting into a PASS branch, keep float64 and stay within contract, and a FAIL branch, drift breaches the gate.</desc>
   <g font-family="sans-serif">
@@ -148,6 +149,55 @@ assert max_drift <= TOLERANCE_METERS, (
 
 Running this against a mid-latitude point reveals that float32 serialization in Web Mercator space typically introduces ~0.05–0.15 m of drift, immediately flagging datasets that claim sub-centimeter accuracy they cannot actually deliver.
 
+### How much position each representation can hold
+
+Precision loss is not mysterious once the representable step size is written down next to the coordinate magnitude. A float32 has roughly seven significant decimal digits; a projected easting in a UTM zone is six or seven digits before the decimal point, which leaves essentially nothing after it. That single arithmetic fact explains most "the data moved slightly" reports.
+
+| Representation | Significant digits | Step at a 500 000 m easting | Step at 50° latitude in degrees |
+|----------------|--------------------|-----------------------------|----------------------------------|
+| float64 | ~15–17 | sub-nanometre | sub-nanometre |
+| float32 | ~7 | ~0.03 m | ~4 m |
+| GeoJSON, 7 decimals | fixed 7 dp | ~1 cm equivalent | ~1.1 cm |
+| GeoJSON, 6 decimals | fixed 6 dp | ~10 cm equivalent | ~11 cm |
+| Integer grid, 1 cm | exact on grid | 0.01 m | not applicable |
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 262" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Why float32 loses metres in projected coordinates but not in geographic ones. A float32 carries about seven significant digits in total. A projected easting of five hundred thousand point one two consumes six digits before the decimal point, leaving roughly one digit after it, so the representable step is about three centimetres and grows with the magnitude of the coordinate. A latitude of fifty point one two three four five consumes two digits before the point, leaving five after it, so the step is far smaller in absolute terms but corresponds to about four metres on the ground because a degree is large. The conclusion drawn is that a float32 downcast must be evaluated in the CRS the data is stored in, not in the abstract.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="262" fill="var(--bg)"/>
+  <title>Where a float32's seven digits go, by CRS</title>
+  <desc>Two number layouts compared. The projected case shows the value five hundred thousand point one two, with six digit positions consumed before the decimal separator and only about one remaining after it within the float32 budget; the resulting representable step is roughly three centimetres and grows as the easting grows. The geographic case shows fifty point one two three four five, with two digit positions before the separator and five after; the absolute step is tiny but, because one degree spans about a hundred and eleven kilometres, it corresponds to metres on the ground. A closing note states that the same downcast produces different ground error in different coordinate reference systems, so the test must be written against the CRS actually in use.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">float32 budget: ~7 significant digits</text>
+    <text x="8" y="56" font-size="11" font-weight="bold" fill="currentColor">Projected easting</text>
+    <g font-family="monospace" font-size="20" fill="currentColor">
+      <text x="8" y="92">5 0 0 0 0 0</text>
+      <text x="140" y="92">.</text>
+      <text x="158" y="92">1 2</text>
+    </g>
+    <line x1="8" y1="100" x2="130" y2="100" stroke-width="2.4" stroke="var(--accent-purple, currentColor)"/>
+    <line x1="158" y1="100" x2="192" y2="100" stroke-width="2.4" stroke="var(--brand, currentColor)"/>
+    <text x="69" y="118" text-anchor="middle" font-size="9.5" fill="currentColor">6 digits spent here</text>
+    <text x="175" y="118" text-anchor="middle" font-size="9.5" fill="currentColor">~1 left</text>
+    <text x="8" y="142" font-size="11" font-weight="bold" fill="currentColor">step &#8776; 0.03 m — and grows with the easting</text>
+    <text x="420" y="56" font-size="11" font-weight="bold" fill="currentColor">Geographic latitude</text>
+    <g font-family="monospace" font-size="20" fill="currentColor">
+      <text x="420" y="92">5 0</text>
+      <text x="458" y="92">.</text>
+      <text x="476" y="92">1 2 3 4 5</text>
+    </g>
+    <line x1="420" y1="100" x2="452" y2="100" stroke-width="2.4" stroke="var(--accent-purple, currentColor)"/>
+    <line x1="476" y1="100" x2="586" y2="100" stroke-width="2.4" stroke="var(--brand, currentColor)"/>
+    <text x="436" y="118" text-anchor="middle" font-size="9.5" fill="currentColor">2 spent</text>
+    <text x="531" y="118" text-anchor="middle" font-size="9.5" fill="currentColor">5 left</text>
+    <text x="420" y="142" font-size="11" font-weight="bold" fill="currentColor">step tiny in degrees &#8212; but &#8776; 4 m on the ground</text>
+    <line x1="8" y1="166" x2="792" y2="166" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="188" font-size="10.5" fill="currentColor">The same downcast produces different ground error in different coordinate reference systems, and in opposite directions from what intuition suggests:</text>
+    <text x="8" y="208" font-size="10.5" fill="currentColor">the projected case looks worse on paper and is usually better in practice, because a degree is a very large unit.</text>
+    <text x="8" y="234" font-size="10.5" font-weight="bold" fill="currentColor">Consequence for the test: assert the drift in metres after projecting, never in the storage units, or the budget means nothing.</text>
+  </g>
+</svg>
+
+The table also explains why the GeoJSON rows are constant while the float32 rows are not. Fixed decimal serialisation quantises absolutely — seven decimal places is about a centimetre of latitude anywhere on Earth — whereas floating-point quantises *relatively*, so the error grows with the coordinate's magnitude. A pipeline that reprojects into a coordinate system with large false eastings and then downcasts is combining the two worst cases, and it is the specific combination behind most reports of features drifting by a few centimetres for no visible reason.
+
 ## Verification Pattern
 
 Wrap the logic as a parameterized test so it runs as a deterministic CI gate. The following is copy-button-ready and exits non-zero the moment any sampled coordinate breaches the contract:
@@ -179,6 +229,36 @@ python -c "import numpy as np; from pyproj import Transformer; t=Transformer.fro
 ```
 
 A non-zero exit (or a printed value above your tolerance) is the signal to keep coordinates in `float64` end-to-end or to widen the accuracy contract deliberately rather than by accident.
+
+### Attributing the loss to a stage
+
+Knowing that a coordinate moved is not actionable; knowing *which* conversion moved it is. Because the losses are independent and roughly additive, a single instrumented pass through the pipeline attributes each contribution without any guesswork — measure once per stage against the float64 reference rather than only at the end.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 262" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A stacked budget showing how each conversion stage contributes to total coordinate drift. The datum transform without a grid file contributes the largest share at about one metre and is systematic. The float32 downcast contributes about three centimetres and scales with coordinate magnitude. Serialisation at seven decimal places contributes about one centimetre and is a fixed quantisation. A tolerance line marks the contract budget. Because the contributions are independent and additive, measuring at each stage identifies the dominant one immediately, and the diagram notes that only the largest contributor is worth optimising.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="262" fill="var(--bg)"/>
+  <title>Per-stage contribution to total coordinate drift</title>
+  <desc>A horizontal stacked bar decomposing total drift by stage. The largest segment is the datum transform performed without its grid shift file, contributing roughly one metre and described as systematic, meaning every feature moves by the same vector. A much smaller segment is the float32 downcast at roughly three centimetres, described as magnitude-scaled. The smallest segment is serialisation at seven decimal places, roughly one centimetre, described as fixed quantisation. A dashed vertical line marks the contract tolerance, which the total exceeds. Annotations note that the contributions are independent and additive, so per-stage measurement identifies the dominant term at once, and that only the dominant term is worth addressing.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Total drift, decomposed by stage</text>
+    <rect x="8" y="40" width="520" height="44" rx="6" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <text x="268" y="60" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">datum transform, no grid file</text>
+    <text x="268" y="76" text-anchor="middle" font-size="10" fill="currentColor">&#8776; 1 m &#183; systematic &#183; same vector for every feature</text>
+    <rect x="536" y="40" width="130" height="44" rx="6" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="601" y="60" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">float32</text>
+    <text x="601" y="76" text-anchor="middle" font-size="9.5" fill="currentColor">&#8776; 3 cm &#183; scales</text>
+    <rect x="674" y="40" width="70" height="44" rx="6" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="709" y="60" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">7 dp</text>
+    <text x="709" y="76" text-anchor="middle" font-size="9.5" fill="currentColor">&#8776; 1 cm</text>
+    <line x1="300" y1="30" x2="300" y2="104" stroke-width="1.5" stroke-dasharray="6 4" stroke="var(--brand, currentColor)"/>
+    <text x="306" y="102" font-size="10" font-weight="bold" fill="currentColor">contract tolerance</text>
+    <text x="8" y="140" font-size="10.5" fill="currentColor">The total already exceeds the budget before the second and third stages contribute anything at all.</text>
+    <line x1="8" y1="160" x2="812" y2="160" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="184" font-size="10.5" font-weight="bold" fill="currentColor">Attribution rule: measure against the float64 reference after every stage, not once at the end.</text>
+    <text x="8" y="206" font-size="10.5" fill="currentColor">Because the terms are independent and additive, one instrumented run names the dominant one — and only the dominant one is worth optimising.</text>
+    <text x="8" y="228" font-size="10.5" fill="currentColor">Removing the float32 downcast here would change the total by three per cent; installing the grid file removes ninety-six per cent of it.</text>
+    <text x="8" y="250" font-size="10.5" fill="currentColor">A team that starts with the cheapest fix rather than the largest term spends a sprint moving the number by nothing anyone can measure.</text>
+  </g>
+</svg>
 
 ## Failure Modes and Edge Cases
 

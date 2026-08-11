@@ -13,7 +13,8 @@ math: true
 
 Scoping rules are the deterministic boundaries that decide *which* spatial extents, attribute schemas, coordinate reference systems, and topology tolerances a validation run actually evaluates — and, just as importantly, which ones it skips. Without them, geospatial test suites drift toward full-dataset scans that exhaust runner memory, blur the line between a warning and a hard failure, and make CI results impossible to reproduce. As a foundational pattern within [Geospatial QA Fundamentals & Architecture](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/), a scope is a versioned contract: it pins a bounding envelope, a list of required fields, an expected EPSG code, and a set of [spatial tolerance thresholds](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/setting-up-spatial-tolerance-thresholds-in-assertions/) so that every commit triggers bounded, memory-safe, configuration-driven verification rather than ad-hoc manual checks. This page covers the taxonomy of scope dimensions, runnable config-driven implementations in pytest and Great Expectations, their PostGIS counterparts, and the failure modes that quietly corrupt spatial pipelines when scopes are left implicit.
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 510" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A feature batch passes through four ordered scope predicates. The CRS or SRID identity check runs first; a mismatch is a hard fail. Next, a feature outside the scope bounding box is skipped. Then a missing or over-null required field raises a warning. Finally a geometry outside the topology tolerance is a hard fail. A batch that passes every gate is marked in-scope and validated.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="114 0 522 500" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A feature batch passes through four ordered scope predicates. The CRS or SRID identity check runs first; a mismatch is a hard fail. Next, a feature outside the scope bounding box is skipped. Then a missing or over-null required field raises a warning. Finally a geometry outside the topology tolerance is a hard fail. A batch that passes every gate is marked in-scope and validated.">
+  <rect class="svg-bg" x="114" y="0" width="522" height="500" fill="var(--bg)"/>
   <title>Ordered scope predicates and their typed gate outcomes</title>
   <desc>A vertical decision flow. The batch enters and meets four predicates in order: CRS or SRID identity (no routes to hard fail), inside scope bounding box (no routes to skip), required fields present within null ceiling (no routes to warn), and within topology tolerance (no routes to hard fail). Passing all four reaches an in-scope validated state. CRS is checked first because it gates every downstream geometric comparison.</desc>
   <g font-family="sans-serif" fill="currentColor">
@@ -282,6 +283,7 @@ jobs:
 The harness should serialise results as structured JSON — scope id, dimension, threshold, observed value, and outcome — so DevOps teams can track tolerance-violation rates over time. Synthetic fixtures that reproduce each scope without a live database come from [Mocking Geospatial Data for Tests](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/), which lets the gates run in seconds without downloading multi-gigabyte sources.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 882 168" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A six-stage scope pipeline. A commit carrying code and the scope file loads version-pinned scope config, then a lazy clip via the spatial index bounds the candidate set. Typed gates fire next: CRS and validity breaches hard-fail while extent and attribute breaches warn. Every result is written to a structured JSON log, and the gate outcome merges on green or blocks on red.">
+  <rect class="svg-bg" x="0" y="0" width="882" height="168" fill="var(--bg)"/>
   <title>Scope rules wired into a deterministic CI pipeline</title>
   <desc>Left to right: commit, scope load from version-pinned config, lazy clip via spatial index, typed gates that hard-fail CRS and validity but warn on extent and attribute breaches, a structured JSON log of every dimension, and a final gate outcome that merges on green or blocks on red.</desc>
   <g font-family="sans-serif" fill="currentColor">
@@ -334,6 +336,74 @@ The harness should serialise results as structured JSON — scope id, dimension,
     </g>
   </g>
 </svg>
+
+## Scope Escalation: When a Warning Should Become a Failure
+
+A scope definition that never changes is a scope definition nobody trusts. Real datasets drift, new producers arrive, and a rule that was advisory during onboarding has to become blocking once the data is load-bearing. Handling that transition explicitly — rather than by an engineer quietly flipping a boolean — is what keeps scoping rules credible.
+
+The mechanism is a severity ladder attached to each rule, with a documented promotion criterion. A rule enters at **observe**, where breaches are counted and logged but never fail a build. Once the breach rate is stable and understood it moves to **warn**, where it annotates the merge request. Only when the owning team has committed to the contract does it become **block**. Every promotion is a pull request against the scope file, which means it carries a reviewer, a date, and a reason.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 268" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A three-stage severity ladder for scope rules with explicit promotion criteria. A rule enters at observe, where breaches are counted and logged only. It is promoted to warn once the breach rate has been stable for two weeks and the cause is understood, at which point it annotates the merge request. It is promoted to block once the producing team has accepted the contract and the backlog of existing breaches has been cleared, at which point it fails the build. A demotion path returns a rule to observe when a breach turns out to be a legitimate data change rather than a defect.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="268" fill="var(--bg)"/>
+  <title>Severity ladder and promotion criteria for a scope rule</title>
+  <desc>Three stages left to right. Observe: breaches are counted and written to the structured log, nothing fails, and the rule is new or its breach rate is not yet understood. Warn: the rule annotates the merge request with a comment, entered once the breach rate has been stable for about two weeks and the cause is known. Block: the rule fails the build, entered only after the producing team accepts the contract and the existing breach backlog is cleared. A dashed return path runs from block back to observe, used when a breach turns out to be a legitimate data change rather than a defect, so demotion is as explicit as promotion.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="60" width="216" height="76" rx="9" stroke-width="1.5"/>
+    <text x="116" y="86" text-anchor="middle" font-size="13" font-weight="bold" fill="currentColor">observe</text>
+    <text x="116" y="106" text-anchor="middle" font-size="10" fill="currentColor">count + log the breach</text>
+    <text x="116" y="122" text-anchor="middle" font-size="10" fill="currentColor">build never fails</text>
+    <rect x="292" y="60" width="216" height="76" rx="9" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="400" y="86" text-anchor="middle" font-size="13" font-weight="bold" fill="currentColor">warn</text>
+    <text x="400" y="106" text-anchor="middle" font-size="10" fill="currentColor">annotate the merge request</text>
+    <text x="400" y="122" text-anchor="middle" font-size="10" fill="currentColor">visible, still not blocking</text>
+    <rect x="576" y="60" width="216" height="76" rx="9" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="684" y="86" text-anchor="middle" font-size="13" font-weight="bold" fill="currentColor">block</text>
+    <text x="684" y="106" text-anchor="middle" font-size="10" fill="currentColor">fails the build</text>
+    <text x="684" y="122" text-anchor="middle" font-size="10" fill="currentColor">contract is now load-bearing</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.6">
+      <line x1="224" y1="98" x2="286" y2="98"/><polygon points="281,93 291,98 281,103" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="508" y1="98" x2="570" y2="98"/><polygon points="565,93 575,98 565,103" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <text x="255" y="46" text-anchor="middle" font-size="9.5" fill="currentColor">breach rate stable</text>
+    <text x="255" y="34" text-anchor="middle" font-size="9.5" fill="currentColor">~2 weeks · cause known</text>
+    <text x="539" y="46" text-anchor="middle" font-size="9.5" fill="currentColor">producer accepts contract</text>
+    <text x="539" y="34" text-anchor="middle" font-size="9.5" fill="currentColor">backlog cleared</text>
+    <path d="M684 136 C 684 186, 116 186, 116 140" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <polygon points="111,144 121,144 116,136" fill="currentColor" stroke="none"/>
+    <text x="400" y="204" text-anchor="middle" font-size="10" fill="currentColor">demotion — the breach was a legitimate data change, not a defect</text>
+    <line x1="8" y1="226" x2="792" y2="226" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="246" font-size="10.5" fill="currentColor">Every arrow is a pull request against the scope file, so each severity change carries a reviewer, a date and a stated reason —</text>
+    <text x="8" y="262" font-size="10.5" fill="currentColor">which is what stops a blocking rule from being disabled at 2 a.m. and never re-enabled.</text>
+  </g>
+</svg>
+
+The demotion path matters as much as the promotion path. Without it, the only way to unblock a pipeline when a legitimate data change trips a rule is to disable the rule, and rules disabled under pressure are rarely re-enabled. An explicit demotion — reviewed, dated, and recorded in the same file — keeps the scope honest while still letting work proceed.
+
+Two questions decide where a new rule enters the ladder. Does a breach today indicate a defect, or merely something you have not measured before? A rule whose breach rate is unknown always enters at observe, because promoting it straight to block converts every pre-existing data quirk into a blocked merge on the day it ships, and the predictable response is to disable it. Second, can the person whose commit trips the rule actually fix the breach? If the answer is no — the data is produced elsewhere and arrives on a schedule you do not control — the rule belongs at warn indefinitely, with the alerting pointed at the producing team rather than at the merge queue.
+
+One practical detail: severity belongs to the *rule and dataset pair*, not to the rule alone. The same required-field rule may sensibly block on cadastral data and merely observe on an experimental layer. Encoding severity per pair is what allows a single scope file to serve datasets at very different levels of maturity without either over-gating the new one or under-gating the regulated one.
+
+## Frequently Asked Questions
+
+### How granular should a scope definition be?
+
+Granular enough that a breach names one rule and one dataset, and no more. A scope file that fails with "validation failed for the road network" forces an engineer to re-run locally to find out what happened; one that fails with "required field `surface_type` null in 4.1 per cent of features, budget 1 per cent" is actionable from the log line alone. Beyond that, extra granularity mostly adds maintenance.
+
+### Should the scope file live with the data or with the pipeline?
+
+With the pipeline, and versioned alongside it. The scope is a statement about what this pipeline requires of its inputs, so it must change in the same commit as the code that depends on it. Storing it with the data separates the contract from the consumer and makes it possible for the two to disagree silently.
+
+### What belongs in scope versus in the schema?
+
+The schema states what is structurally possible; the scope states what this pipeline will accept. A field that is nullable in the schema may be non-nullable in scope because your transformation divides by it. Keeping the two separate prevents the common failure where a schema is tightened to satisfy one consumer and immediately breaks another.
+
+### How do you scope a dataset that legitimately crosses several CRSs?
+
+Scope per partition rather than per dataset, and make the partition key explicit. A national dataset split across UTM zones has a different valid extent and a different tolerance budget in each zone, so a single bounding box is either too loose everywhere or wrong at the edges. Declaring the partitions makes the zone boundary a tested case instead of an accident.
+
+### Is it worth scoping data you do not own?
+
+Yes — that is the case where scoping pays most. You cannot fix a producer's data, but you can decide precisely what you will accept, detect the moment it changes, and attribute the failure correctly. Without a scope, an upstream change surfaces as a mysterious downstream defect days later.
 
 ## Common Failure Modes and Gotchas
 

@@ -48,6 +48,46 @@ $$d_H(P, P') = \max_{a \in P}\ \min_{b \in P'} \lVert a - b \rVert \ \le\ \varep
 
 with $\varepsilon$ set to one grid cell. A repair that exceeds $\varepsilon$ should be quarantined, not silently accepted.
 
+### What snapping actually does to a coordinate
+
+`set_precision` is the least intuitive step in the gate, and skipping it is the most common reason a validity check passes locally and fails in CI. The operation is arithmetic rather than geometric: every ordinate is divided by the grid size, rounded to the nearest integer, and multiplied back. Two vertices that differed only in the last few binary digits land on the same grid node and become genuinely identical — which is what makes the subsequent `is_valid` result reproducible across GEOS builds instead of merely likely.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 246" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="How precision snapping collapses floating-point noise into exact equality. Before snapping, two vertices that should coincide sit a fraction of a grid cell apart, so the ring is not closed and GEOS may or may not report it as valid depending on the build. Snapping divides each ordinate by the grid size, rounds to the nearest integer and multiplies back, moving both vertices onto the same grid node. After snapping the vertices are bitwise identical, the ring closes, and the validity result is the same on every engine.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="246" fill="var(--bg)"/>
+  <title>Precision snapping turns near-equality into exact equality</title>
+  <desc>Two panels separated by the arithmetic that connects them. The before panel shows a magnified grid cell containing two vertices a fraction of a cell apart, with a caption noting the ring does not close and that GEOS validity is build-dependent. Between the panels the operation is written out: the ordinate is divided by the grid size, rounded to the nearest integer, then multiplied by the grid size again. The after panel shows both vertices coincident on a single grid node, with a caption noting the coordinates are now bitwise identical, the ring closes, and validity is reproducible on every engine.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Before — two vertices that should coincide</text>
+    <g stroke-width="1" stroke-dasharray="3 3">
+      <line x1="30" y1="44" x2="230" y2="44"/><line x1="30" y1="94" x2="230" y2="94"/><line x1="30" y1="144" x2="230" y2="144"/>
+      <line x1="30" y1="44" x2="30" y2="144"/><line x1="130" y1="44" x2="130" y2="144"/><line x1="230" y1="44" x2="230" y2="144"/>
+    </g>
+    <circle cx="126" cy="90" r="4" stroke-width="1.7" stroke="var(--accent-purple, currentColor)"/>
+    <circle cx="135" cy="97" r="4" stroke-width="1.7" stroke="var(--accent-amber, currentColor)"/>
+    <text x="30" y="172" font-size="10" fill="currentColor">separated by ~1e-9 of a grid cell</text>
+    <text x="30" y="190" font-size="10" fill="currentColor">ring does not close</text>
+    <text x="30" y="208" font-size="10" font-weight="bold" fill="currentColor">is_valid differs by GEOS build</text>
+    <rect x="272" y="66" width="248" height="58" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="396" y="90" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">round(ordinate / g) &#215; g</text>
+    <text x="396" y="110" text-anchor="middle" font-size="9.5" fill="currentColor">g = grid_size, in CRS units</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.6">
+      <line x1="240" y1="94" x2="266" y2="94"/><polygon points="261,89 271,94 261,99" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="522" y1="94" x2="548" y2="94"/><polygon points="543,89 553,94 543,99" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <text x="562" y="20" font-size="11.5" font-weight="bold" fill="currentColor">After — one grid node, exactly</text>
+    <g stroke-width="1" stroke-dasharray="3 3">
+      <line x1="584" y1="44" x2="784" y2="44"/><line x1="584" y1="94" x2="784" y2="94"/><line x1="584" y1="144" x2="784" y2="144"/>
+      <line x1="584" y1="44" x2="584" y2="144"/><line x1="684" y1="44" x2="684" y2="144"/><line x1="784" y1="44" x2="784" y2="144"/>
+    </g>
+    <circle cx="684" cy="94" r="5.5" stroke-width="2" stroke="var(--brand, currentColor)"/>
+    <text x="584" y="172" font-size="10" fill="currentColor">coordinates now bitwise identical</text>
+    <text x="584" y="190" font-size="10" fill="currentColor">ring closes</text>
+    <text x="584" y="208" font-size="10" font-weight="bold" fill="currentColor">is_valid reproducible everywhere</text>
+    <line x1="8" y1="226" x2="812" y2="226" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="242" font-size="10.5" fill="currentColor">The grid size is a contract with your data, not a cleanup knob: choose it below the smallest real feature dimension and above the noise the pipeline generates.</text>
+  </g>
+</svg>
+
 ## Step-by-step implementation
 
 ### Step 1 — Snap precision deterministically
@@ -107,6 +147,7 @@ def repair(gdf: gpd.GeoDataFrame, eps: float = 0.001) -> tuple[gpd.GeoDataFrame,
 Valid features and accepted repairs proceed; anything else is quarantined with enough context for a human to trace it upstream.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 564" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Routing flowchart for the polygon topology gate. A staged GeoDataFrame is snapped to a precision grid with set_precision, then tested with is_valid. Valid features go straight to the curated partition. Invalid features are repaired with make_valid and the Hausdorff drift is measured; if the drift is within epsilon the repaired feature joins the curated partition, otherwise it is sent to the quarantine partition and raised for engineering review and an upstream fix.">
+  <rect class="svg-bg" x="0" y="0" width="680" height="564" fill="var(--bg)"/>
   <title>How each polygon is routed from precision snapping through validity and drift checks into a curated or quarantine partition</title>
   <desc>A staged GeoDataFrame is snapped with set_precision, then checked by is_valid. Valid geometries flow to the curated partition. Invalid geometries are repaired with make_valid and their Hausdorff drift is compared against epsilon: within tolerance they also join the curated partition, while over-tolerance repairs are routed to the quarantine partition for engineering review and an upstream fix.</desc>
   <g font-family="sans-serif">
@@ -199,6 +240,46 @@ def test_bowtie_is_caught_and_repaired():
 ```
 
 Run it as a pre-merge gate with `pytest -q test_topology.py`; a non-zero exit blocks the merge. For ad-hoc triage, the same predicate is one line of CLI: `python -c "import geopandas as g; d=g.read_file('in.gpkg'); print((~d.is_valid).sum(), 'invalid')"`.
+
+### Where each result should end up
+
+A gate that only returns a boolean forces every failure into the same bucket, which is why teams end up re-running locally to find out what happened. The four outcomes of this pipeline want four different destinations, and wiring them explicitly is what makes the check operable rather than merely correct.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="The four outcomes of the polygon topology gate and where each one is routed. Valid after snapping goes straight to the curated partition with only a counter emitted. Repaired within the drift budget also joins the curated partition but additionally records the measured drift as a metric so a trend can be watched. Repaired beyond the budget is written to a quarantine GeoPackage with the feature identifier, so an engineer can open it in a desktop GIS. Unrepairable geometry fails the build and pages the pipeline owner. Each destination is annotated with the artefact it produces.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="250" fill="var(--bg)"/>
+  <title>Four gate outcomes, four destinations</title>
+  <desc>Four rows pairing an outcome with its destination and artefact. Valid after snapping is routed to the curated partition and emits only a pass counter. Repaired within the drift budget is routed to the curated partition and additionally records the measured Hausdorff drift as a metric so the trend is visible over time. Repaired beyond the budget is routed to a quarantine GeoPackage carrying the feature identifier and the reason string, so it can be opened directly in a desktop GIS. Unrepairable geometry fails the build and notifies the pipeline owner, because no automated action remains.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">OUTCOME</text>
+    <text x="300" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">DESTINATION</text>
+    <text x="546" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">ARTEFACT IT LEAVES</text>
+    <line x1="8" y1="26" x2="792" y2="26" stroke-width="1" stroke-dasharray="3 3"/>
+    <rect x="8" y="36" width="264" height="40" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="61" font-size="11.5" font-weight="bold" fill="currentColor">Valid after snapping</text>
+    <text x="300" y="61" font-size="11" fill="currentColor">curated partition</text>
+    <text x="546" y="61" font-size="10" fill="currentColor">pass counter only</text>
+    <rect x="8" y="88" width="264" height="40" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="113" font-size="11.5" font-weight="bold" fill="currentColor">Repaired, drift &#8804; &#949;</text>
+    <text x="300" y="113" font-size="11" fill="currentColor">curated partition</text>
+    <text x="546" y="113" font-size="10" fill="currentColor">drift metric — watch the trend</text>
+    <rect x="8" y="140" width="264" height="40" rx="7" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="24" y="165" font-size="11.5" font-weight="bold" fill="currentColor">Repaired, drift &gt; &#949;</text>
+    <text x="300" y="165" font-size="11" fill="currentColor">quarantine GeoPackage</text>
+    <text x="546" y="165" font-size="10" fill="currentColor">feature id + reason, openable in a GIS</text>
+    <rect x="8" y="192" width="264" height="40" rx="7" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <text x="24" y="217" font-size="11.5" font-weight="bold" fill="currentColor">Unrepairable</text>
+    <text x="300" y="217" font-size="11" fill="currentColor">build fails</text>
+    <text x="546" y="217" font-size="10" fill="currentColor">notify the pipeline owner</text>
+    <g stroke="currentColor" stroke-width="1.4">
+      <line x1="280" y1="56" x2="294" y2="56"/><polygon points="289,51 299,56 289,61" fill="currentColor" stroke="none"/>
+      <line x1="280" y1="108" x2="294" y2="108"/><polygon points="289,103 299,108 289,113" fill="currentColor" stroke="none"/>
+      <line x1="280" y1="160" x2="294" y2="160"/><polygon points="289,155 299,160 289,165" fill="currentColor" stroke="none"/>
+      <line x1="280" y1="212" x2="294" y2="212"/><polygon points="289,207 299,212 289,217" fill="currentColor" stroke="none"/>
+    </g>
+  </g>
+</svg>
+
+The second row is the one worth instrumenting properly. Repairs within budget are individually harmless and collectively diagnostic: a stable rate is normal floating-point residue, while a step change means something upstream started producing worse geometry. Tracking the count and the drift distribution as metrics turns that into an early warning weeks before any single feature exceeds the budget and turns the build red.
 
 ## Failure modes and edge cases
 

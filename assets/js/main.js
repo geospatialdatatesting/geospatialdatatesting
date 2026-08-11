@@ -135,6 +135,12 @@
           var summary = document.createElement("summary");
           summary.className = "faq__q";
           summary.innerHTML = node.innerHTML;
+          // A summary is itself interactive, so the heading's anchor link must
+          // not travel into it — a link inside a summary is nested interactive
+          // content and fails WCAG.
+          summary.querySelectorAll("a.header-anchor, a").forEach(function (a) {
+            a.replaceWith.apply(a, a.childNodes.length ? Array.prototype.slice.call(a.childNodes) : [a.textContent]);
+          });
           details.appendChild(summary);
 
           var answer = document.createElement("div");
@@ -252,6 +258,45 @@
     update();
   }
 
+  /* ---- Theme toggle -------------------------------------------------- */
+  function initTheme() {
+    var btn = document.getElementById("theme-toggle");
+    if (!btn) return;
+    var root = document.documentElement;
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+
+    function current() {
+      var explicit = root.getAttribute("data-theme");
+      if (explicit === "dark" || explicit === "light") return explicit;
+      return media.matches ? "dark" : "light";
+    }
+
+    function label() {
+      var next = current() === "dark" ? "light" : "dark";
+      btn.setAttribute("aria-label", "Switch to " + next + " theme");
+    }
+
+    btn.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem("theme", next);
+      } catch (e) {
+        /* storage blocked — the choice still applies for this page view */
+      }
+      label();
+    });
+
+    // Follow the OS while the visitor has not made an explicit choice.
+    var onChange = function () {
+      if (!root.getAttribute("data-theme")) label();
+    };
+    if (media.addEventListener) media.addEventListener("change", onChange);
+    else if (media.addListener) media.addListener(onChange);
+
+    label();
+  }
+
   /* ---- Service worker ----------------------------------------------- */
   function initServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
@@ -264,6 +309,7 @@
 
   /* ---- Boot --------------------------------------------------------- */
   function boot() {
+    initTheme();
     initNav();
     initCopyButtons();
     initTaskLists();

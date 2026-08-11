@@ -26,6 +26,7 @@ Harvesting a broken feature from yesterday's failed run is non-reproducible: by 
 **Numeric defects** come from IEEE 754 double precision: 15+ significant digits bloat serialisation and corrupt deduplication hashes, while truncation to 2–4 decimals on a legacy export shifts a vertex enough to invert winding order. The same floating-point reality drives the need to configure [spatial tolerance thresholds](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/setting-up-spatial-tolerance-thresholds-in-assertions/) once, in native CRS units, so the generator and the validator agree on what "equal" means.
 
 <svg class="gej-svg" viewBox="0 0 980 350" role="img" aria-labelledby="gej-flow-title gej-flow-desc" preserveAspectRatio="xMidYMid meet">
+  <rect class="svg-bg" x="0" y="0" width="980" height="350" fill="var(--bg)"/>
   <title id="gej-flow-title">Seeded generation and validity-gating of edge-case GeoJSON fixtures</title>
   <desc id="gej-flow-desc">A seeded config manifest feeds a generator that branches into three defect families — structural RFC 7946 violations, topological invalidities, and numeric precision faults. Each family routes through a single synthesiser into a validity gate built from jsonschema plus shapely.is_valid. Outputs that classify as invalid, empty, or null are kept as expected-invalid fixtures and committed to a version-controlled fixtures directory; outputs that classify as still valid are rejected and looped back to the synthesiser to be regenerated with tighter parameters and a fresh seed.</desc>
   <style>
@@ -96,15 +97,56 @@ Harvesting a broken feature from yesterday's failed run is non-reproducible: by 
   <path class="lk" d="M502,179 L540,179" marker-end="url(#gej-arrow)"/>
   <!-- gate -> kept -->
   <path class="lk" d="M684,162 C696,162 696,113 708,113" marker-end="url(#gej-arrow)"/>
-  <text class="lbl" x="690" y="138" text-anchor="start">keep</text>
+  <text class="lbl" x="700" y="134" text-anchor="end">keep</text>
   <!-- gate -> regenerate -->
   <path class="lk" d="M684,196 C696,196 696,247 708,247" marker-end="url(#gej-arrow)"/>
-  <text class="lbl" x="690" y="224" text-anchor="start">valid?</text>
+  <text class="lbl" x="700" y="232" text-anchor="end">valid?</text>
   <!-- kept -> fixtures -->
   <path class="lk" d="M858,113 L884,113" marker-end="url(#gej-arrow)"/>
   <!-- regenerate loop back to synthesiser -->
   <path class="loop" d="M708,250 C620,250 600,316 470,316 C448,316 432,308 432,210" marker-end="url(#gej-arrow)"/>
   <text class="lbl" x="556" y="332" text-anchor="middle">regenerate · tighter params + new seed</text>
+</svg>
+
+### Where in the stack each defect family lands
+
+The three families are not just categories of badness; they fail at three different layers, and knowing which layer a fixture targets tells you which component should have rejected it. A structural defect should never reach the geometry engine. A topological one should never reach the tiler. A numeric one may reach everything and quietly change an answer.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 268" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Where each defect family should be stopped as data moves through the stack. A structural RFC 7946 defect is caught by the JSON schema gate and never reaches the geometry engine. A topological defect passes the schema gate and is caught by the validity check before the tiler. A numeric precision defect passes both gates and reaches the consumer, changing results without raising anything, which is why it needs an explicit tolerance assertion rather than a gate. Each layer is annotated with the fixture that should be blocked there.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="268" fill="var(--bg)"/>
+  <title>Which gate should stop each defect family</title>
+  <desc>A left-to-right stack of four stages: the JSON schema gate, the geometry validity check, the tiler or consumer, and the reported result. A structural defect enters and is stopped at the schema gate, never reaching the geometry engine. A topological defect passes the schema gate because the JSON is well formed, and is stopped at the validity check before the tiler sees it. A numeric precision defect passes both gates because it is structurally and topologically valid, reaches the consumer, and changes the result without raising anything — which is why it requires an explicit tolerance assertion rather than a gate that rejects.</desc>
+  <g font-family="sans-serif">
+    <rect x="176" y="40" width="150" height="52" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="251" y="64" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">JSON schema gate</text>
+    <text x="251" y="81" text-anchor="middle" font-size="9" fill="currentColor">jsonschema</text>
+    <rect x="360" y="40" width="150" height="52" rx="8" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="435" y="64" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">validity check</text>
+    <text x="435" y="81" text-anchor="middle" font-size="9" fill="currentColor">shapely.is_valid</text>
+    <rect x="544" y="40" width="150" height="52" rx="8" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="619" y="64" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">tiler / consumer</text>
+    <text x="619" y="81" text-anchor="middle" font-size="9" fill="currentColor">no gate here</text>
+    <g stroke="currentColor" stroke-width="1.4">
+      <line x1="326" y1="66" x2="354" y2="66"/><polygon points="349,61 359,66 349,71" fill="currentColor" stroke="none"/>
+      <line x1="510" y1="66" x2="538" y2="66"/><polygon points="533,61 543,66 533,71" fill="currentColor" stroke="none"/>
+    </g>
+    <text x="8" y="130" font-size="11" font-weight="bold" fill="currentColor">Structural</text>
+    <line x1="90" y1="126" x2="240" y2="126" stroke-width="1.8" stroke="var(--brand, currentColor)"/>
+    <line x1="245" y1="118" x2="257" y2="134" stroke-width="2.2" stroke="var(--brand, currentColor)"/>
+    <line x1="257" y1="118" x2="245" y2="134" stroke-width="2.2" stroke="var(--brand, currentColor)"/>
+    <text x="272" y="130" font-size="10" fill="currentColor">stopped at the schema gate — never reaches the geometry engine</text>
+    <text x="8" y="170" font-size="11" font-weight="bold" fill="currentColor">Topological</text>
+    <line x1="90" y1="166" x2="424" y2="166" stroke-width="1.8" stroke="var(--accent-blue, currentColor)"/>
+    <line x1="429" y1="158" x2="441" y2="174" stroke-width="2.2" stroke="var(--accent-blue, currentColor)"/>
+    <line x1="441" y1="158" x2="429" y2="174" stroke-width="2.2" stroke="var(--accent-blue, currentColor)"/>
+    <text x="456" y="170" font-size="10" fill="currentColor">the JSON is fine — only validity catches it</text>
+    <text x="8" y="210" font-size="11" font-weight="bold" fill="currentColor">Numeric</text>
+    <line x1="90" y1="206" x2="700" y2="206" stroke-width="1.8" stroke="var(--accent-amber, currentColor)"/>
+    <polygon points="695,201 707,206 695,211" fill="var(--accent-amber, currentColor)" stroke="none"/>
+    <text x="90" y="228" font-size="10" fill="currentColor">passes both gates, reaches the consumer, changes the answer without raising anything</text>
+    <line x1="8" y1="244" x2="792" y2="244" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="262" font-size="10.5" fill="currentColor">Only the third family needs a tolerance assertion rather than a gate — there is nothing to reject, only a difference to bound.</text>
+  </g>
 </svg>
 
 ## Defect families and generation parameters
@@ -234,6 +276,42 @@ def write_fixture(name: str, geometry, out: Path) -> Path:
     path.write_text(json.dumps(feature, separators=(",", ":"), sort_keys=True))
     return path
 ```
+
+### Naming the fixture files so a failure explains itself
+
+A generated corpus is only useful if a failing test can be traced back to the exact fixture and the exact parameters that produced it. Encoding that in the filename costs nothing and removes an entire class of investigation.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 236" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Anatomy of a generated fixture filename with each segment labelled. The family segment names the defect class such as topological. The defect segment names the specific defect such as bowtie. The seed segment records the pseudo-random seed so the file can be regenerated exactly. The config hash segment records the version of the generation manifest. The extension is geojson. Beneath, the same information is shown as it appears in a failure message, so an engineer can regenerate the file from the message alone without opening any other artefact.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="236" fill="var(--bg)"/>
+  <title>Fixture filename anatomy</title>
+  <desc>A filename is broken into labelled segments. The first segment names the defect family, for example topological. The second names the specific defect, for example bowtie. The third records the seed used by the pseudo-random generator so the file can be regenerated byte for byte. The fourth is a short hash of the generation manifest, identifying the configuration version. The extension is geojson. Below, the same four values are shown reproduced inside a failure message, with a note that an engineer can regenerate the exact fixture from the message alone without opening any other artefact.</desc>
+  <g font-family="sans-serif">
+    <g font-family="monospace" font-size="17" fill="currentColor">
+      <text x="20" y="60">topological</text>
+      <text x="132" y="60">__bowtie</text>
+      <text x="222" y="60">__s41</text>
+      <text x="282" y="60">__cfg7a2e</text>
+      <text x="384" y="60">.geojson</text>
+    </g>
+    <g stroke-width="2.4">
+      <line x1="20" y1="70" x2="122" y2="70" stroke="var(--brand, currentColor)"/>
+      <line x1="150" y1="70" x2="212" y2="70" stroke="var(--accent-blue, currentColor)"/>
+      <line x1="240" y1="70" x2="272" y2="70" stroke="var(--accent-purple, currentColor)"/>
+      <line x1="300" y1="70" x2="374" y2="70" stroke="var(--accent-amber, currentColor)"/>
+    </g>
+    <text x="20" y="90" font-size="9.5" fill="currentColor">family</text>
+    <text x="150" y="90" font-size="9.5" fill="currentColor">defect</text>
+    <text x="240" y="90" font-size="9.5" fill="currentColor">seed</text>
+    <text x="300" y="90" font-size="9.5" fill="currentColor">config hash</text>
+    <line x1="8" y1="112" x2="792" y2="112" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="134" font-size="11" font-weight="bold" fill="currentColor">The same values, in the failure message:</text>
+    <rect x="8" y="144" width="784" height="44" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="164" font-size="10.5" font-family="monospace" fill="currentColor">FAILED test_parser_rejects_invalid &#8212; family=topological defect=bowtie seed=41 config=7a2e</text>
+    <text x="24" y="181" font-size="10" fill="currentColor">regenerate: python -m fixtures.generate --family topological --defect bowtie --seed 41 --config 7a2e</text>
+    <text x="8" y="212" font-size="10.5" fill="currentColor">An engineer can reproduce the exact fixture from the failure line alone &#8212; no artefact download, no guessing which run produced it.</text>
+    <text x="8" y="230" font-size="10.5" font-weight="bold" fill="currentColor">The config hash is what makes this durable: without it, the same seed produces different bytes after a manifest change.</text>
+  </g>
+</svg>
 
 ## Verification pattern
 

@@ -21,7 +21,8 @@ Continuous integration for spatial data differs from ordinary CI in three ways t
 
 A spatial quality gate is a deployment control point: a stage that reads a candidate change, runs a bounded set of deterministic checks, and returns a pass/fail that the platform enforces on the merge or release. The architecture that keeps gates both fast and thorough splits checks by cost and pins the runtime that evaluates them. Lightweight, exact checks — schema, CRS declaration, geometry validity — run on every push and must finish in well under a minute so they never become the reason a pull request stalls. Expensive, fixture-heavy checks — full topology audits, spatial joins, CRS round-trip drift — run on a schedule against the larger generated collections, where a multi-minute runtime is acceptable.
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Spatial CI/CD gate architecture. A commit enters a pinned runtime container holding fixed GDAL, GEOS and PROJ versions. Inside, a fast pre-merge lane runs schema, CRS and validity checks and feeds a merge gate. A separate scheduled lane runs topology audits, spatial joins and CRS round-trip drift. Both lanes emit structured outcomes to a metrics sink where drift is tracked as a service-level objective.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 808 208" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Spatial CI/CD gate architecture. A commit enters a pinned runtime container holding fixed GDAL, GEOS and PROJ versions. Inside, a fast pre-merge lane runs schema, CRS and validity checks and feeds a merge gate. A separate scheduled lane runs topology audits, spatial joins and CRS round-trip drift. Both lanes emit structured outcomes to a metrics sink where drift is tracked as a service-level objective.">
+  <rect class="svg-bg" x="-4" y="-4" width="808" height="208" fill="var(--bg)"/>
   <title>Spatial CI/CD gate architecture: pinned runtime, two lanes, metrics sink</title>
   <desc>A commit flows into a pinned runtime container that fixes GDAL, GEOS and PROJ versions. Within the container a fast pre-merge lane runs schema, CRS and validity checks and feeds a merge gate; a scheduled lane runs topology audits, spatial joins and CRS round-trip drift against larger fixtures. Both lanes emit structured outcomes to a metrics sink where measured drift becomes a service-level objective.</desc>
   <g font-family="sans-serif">
@@ -98,6 +99,7 @@ Recording the engine versions in every gate outcome is what lets a team answer "
 More than one library can often enforce the same spatial rule, and the right choice at gate-writing time depends on where the data already lives and how expensive the check is. A topology rule can be evaluated in-process with Shapely or pushed to the database with PostGIS; a schema-and-domain contract can be expressed as a `pytest` assertion or as a Great Expectations suite; a spatial join in a test can be backed by an in-memory R-tree or a database GiST index. The [choosing spatial testing tools](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/choosing-spatial-testing-tools/) decision work compares the realistic options head to head: [pytest-geo vs Great Expectations for spatial validation](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/choosing-spatial-testing-tools/pytest-geo-vs-great-expectations-for-spatial-validation/), [Shapely vs PostGIS for in-pipeline topology checks](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/choosing-spatial-testing-tools/shapely-vs-postgis-for-in-pipeline-topology-checks/), and [R-tree vs GiST index performance in test environments](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/choosing-spatial-testing-tools/rtree-vs-gist-index-performance-in-test-environments/).
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision guide for placing a spatial check. Start from where the data lives. If it is already in PostGIS, prefer a server-side check pushed to the database. If it is in-process as GeoDataFrames, prefer an in-process check with Shapely or Great Expectations. The choice then splits by whether the rule is a schema-and-domain contract, favouring Great Expectations, or a geometry predicate, favouring pytest with Shapely.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="220" fill="var(--bg)"/>
   <title>Choosing where a spatial check runs, by data location and rule type</title>
   <desc>Starting from where the data lives, a check is placed server-side when the data is already in PostGIS, or in-process when it is held as GeoDataFrames. In-process checks then split: schema-and-domain contracts favour Great Expectations while geometry predicates favour pytest with Shapely.</desc>
   <g font-family="sans-serif">
@@ -155,9 +157,150 @@ A passing suite is not the same as a trustworthy one. The gate should export its
 
 The engine-version fields are not optional: when a nightly gate regresses, they answer the first question — did the stack change — without a re-run.
 
+## Budgeting the Pre-Merge Gate
+
+A gate has a time budget whether or not anyone writes it down, and the budget is set by human behaviour rather than by engineering. Below roughly five minutes, engineers wait for the result and act on it. Between five and fifteen they context-switch and come back. Past fifteen they open the next task, and the gate stops being a feedback mechanism and becomes an obstacle discovered later.
+
+Designing to that budget means deciding, explicitly, what does *not* run pre-merge. The allocation below is a workable starting point for a spatial pipeline, and its shape matters more than its exact numbers: the fast, cheap, high-yield checks get the bulk of the coverage, and the expensive ones are represented by a sample rather than omitted entirely.
+
+| Stage | Budget | What runs | What is deferred to nightly |
+|-------|--------|-----------|------------------------------|
+| Container start | ~30 s | Pinned image, warm layer cache | Image rebuild |
+| Dependency restore | ~20 s | Cached wheels keyed on a lockfile hash | Fresh resolution |
+| Schema and CRS contract | ~15 s | Every feature, every file | — |
+| Geometry validity | ~60 s | Every feature | — |
+| Topology rules | ~90 s | One coherent spatial subset | Full-coverage dissolve |
+| Cross-format parity | ~45 s | Primary output format only | All output formats |
+| Service-level checks | — | Nothing | Tiles, routing, joins at volume |
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 268" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A pre-merge gate time budget drawn as a stacked bar against three behavioural thresholds. Container start, dependency restore, contract checks, validity checks, topology on a subset and parity on the primary format together fill roughly four minutes, inside the threshold where an engineer waits for the result. A dashed line at five minutes marks where waiting turns into context switching, and a second at fifteen minutes marks where the engineer moves to another task entirely and the gate stops being feedback. Service-level checks are shown outside the budget, deferred to a nightly run.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="268" fill="var(--bg)"/>
+  <title>Where the pre-merge minutes go, against how people behave</title>
+  <desc>A horizontal stacked bar representing the pre-merge gate's elapsed time, divided into segments for container start, dependency restore, schema and CRS contract checks, geometry validity, topology rules on a coherent subset, and cross-format parity on the primary format. The total sits at about four minutes. Two dashed vertical lines mark behavioural thresholds: at five minutes an engineer stops waiting and context-switches, and at fifteen minutes they move to another task entirely, at which point the gate has stopped functioning as feedback. A separate block outside the bar represents service-level checks, labelled as deferred to the nightly run.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Pre-merge elapsed time</text>
+    <g stroke-width="1.5">
+      <rect x="8" y="34" width="70" height="44" rx="4" stroke="var(--accent-blue, currentColor)"/>
+      <rect x="82" y="34" width="48" height="44" rx="4" stroke="var(--accent-blue, currentColor)"/>
+      <rect x="134" y="34" width="36" height="44" rx="4" stroke="var(--brand, currentColor)"/>
+      <rect x="174" y="34" width="140" height="44" rx="4" stroke="var(--brand, currentColor)"/>
+      <rect x="318" y="34" width="208" height="44" rx="4" stroke="var(--brand, currentColor)"/>
+      <rect x="530" y="34" width="104" height="44" rx="4" stroke="var(--brand, currentColor)"/>
+    </g>
+    <g font-size="8.5" fill="currentColor">
+      <text x="43" y="60" text-anchor="middle">container</text>
+      <text x="106" y="60" text-anchor="middle">deps</text>
+      <text x="152" y="60" text-anchor="middle">CRS</text>
+      <text x="244" y="60" text-anchor="middle">validity</text>
+      <text x="422" y="60" text-anchor="middle">topology · subset</text>
+      <text x="582" y="60" text-anchor="middle">parity</text>
+    </g>
+    <line x1="8" y1="90" x2="740" y2="90" stroke-width="1.2"/>
+    <g stroke-width="1.1">
+      <line x1="8" y1="86" x2="8" y2="94"/><line x1="188" y1="86" x2="188" y2="94"/>
+      <line x1="368" y1="86" x2="368" y2="94"/><line x1="548" y1="86" x2="548" y2="94"/><line x1="728" y1="86" x2="728" y2="94"/>
+    </g>
+    <g font-size="9" fill="currentColor">
+      <text x="8" y="106" text-anchor="middle">0</text>
+      <text x="188" y="106" text-anchor="middle">1 min</text>
+      <text x="368" y="106" text-anchor="middle">2 min</text>
+      <text x="548" y="106" text-anchor="middle">3 min</text>
+      <text x="728" y="106" text-anchor="middle">4 min</text>
+    </g>
+    <line x1="700" y1="26" x2="700" y2="130" stroke-width="1.5" stroke-dasharray="6 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="706" y="44" font-size="9.5" font-weight="bold" fill="currentColor">5 min</text>
+    <text x="706" y="58" font-size="9" fill="currentColor">waiting ends</text>
+    <text x="706" y="72" font-size="9" fill="currentColor">switch away</text>
+    <text x="8" y="150" font-size="11" font-weight="bold" fill="currentColor">Past 15 minutes the engineer has started another task &#8212; the gate is no longer feedback, only an obstacle found later.</text>
+    <rect x="8" y="170" width="784" height="52" rx="8" stroke-width="1.4" stroke-dasharray="5 4" stroke="var(--accent-purple, currentColor)"/>
+    <text x="24" y="192" font-size="10.5" font-weight="bold" fill="currentColor">Deferred to nightly: service-level tile generation, routing, spatial joins at volume, full-coverage dissolve, every output format.</text>
+    <text x="24" y="212" font-size="10" fill="currentColor">Deferred is not dropped &#8212; each has a scheduled run whose failures are triaged the next morning rather than blocking a merge.</text>
+    <text x="8" y="248" font-size="10.5" fill="currentColor">The design decision is which checks are represented by a sample pre-merge rather than which are omitted. A topology rule on one coherent subset</text>
+    <text x="8" y="264" font-size="10.5" fill="currentColor">catches most regressions in ninety seconds; the same rule on the full coverage catches slightly more and costs the whole budget.</text>
+  </g>
+</svg>
+
+Two decisions inside that budget deserve to be made deliberately. **Cache what is deterministic, rebuild what is not** — the wheel cache keyed on a lockfile hash is safe because the key changes when the content does, whereas caching a built fixture without hashing its generator is how a stale artefact survives for weeks. And **fail fast on the cheap stages**: ordering the gate so that a CRS mismatch fails in fifteen seconds rather than after the validity pass turns a large class of red builds from three minutes into fifteen seconds.
+
+## Where a Gate Should Stop the Line
+
+Not every failing check should block a merge, and treating them all identically is the fastest way to have the gate routed around. Three responses are available, and the choice should follow from who can act and how quickly.
+
+**Block the merge** when the failure is caused by the change under review and the author can fix it: a schema contract broken by their migration, a geometry rule violated by their transformation, a parity check failing on the format they altered. This is the only category where blocking is both fair and effective.
+
+**Warn on the merge request** when the failure is real but not attributable to the author — an upstream dataset drifted, a fixture aged, a threshold is marginal. A comment gives the information without stopping unrelated work, and it accumulates visibly enough that someone eventually fixes it.
+
+**Alert a team, off the merge path**, when the failure belongs to a producer or to the platform. A merge queue is the wrong place to surface someone else's data problem, and putting it there trains everyone to ignore red.
+
+The test that decides between them is short: *can the person who triggered this run fix it in this change?* If yes, block. If no, do not — regardless of how serious the finding is. Severity determines who gets alerted and how loudly; attributability determines whether the merge stops.
+
 ## Security and Governance at the Gate
 
 The gate is also a trust boundary. A pull request can carry a hostile fixture — a crafted WKT/WKB payload designed to exploit the parser or, when concatenated into SQL, to inject — so the runner must treat fixture geometry as untrusted input. The defensive parsing patterns live under [security boundaries in spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/), and the gate must never echo raw coordinates into its logs, since a single point can re-identify an individual. Governance also decides which gates a change must pass: a documentation change need not run the full nightly spatial audit, while a change to a transform pipeline must. Matching gate depth to what actually changed keeps CI from becoming the bottleneck teams route around, following the same classification logic as [scoping rules for map data validation](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/).
+
+## Gating Data Changes, Not Only Code Changes
+
+Most CI thinking assumes the artefact under review is a code change. In a spatial platform a large share of incidents come from *data* changes that no pull request accompanied — a supplier delivered a new extract, a reference layer was updated, a boundary set was re-issued. A gate wired only to code merges is blind to all of it.
+
+The fix is to treat an incoming dataset as a reviewable artefact with its own gate. The delivery lands in a staging location, the same contract and validity checks run against it, and promotion to the serving location happens only on a pass. The mechanics are identical to a merge gate; what changes is the trigger and who receives the failure.
+
+| Property | Code gate | Data gate |
+|----------|-----------|-----------|
+| Trigger | A merge request | A delivery landing in staging |
+| Artefact under review | A diff | A dataset version |
+| Checks | Contract, validity, topology, parity | The same checks, unchanged |
+| Failure goes to | The author | The producing team |
+| On pass | Merge | Promote to serving |
+| On fail | Block the merge | Keep serving the previous version |
+
+The last row is the one that changes operational life most. A data gate that quarantines a bad delivery and keeps yesterday's version serving converts what would have been an outage into a delayed update — and the delay is visible, attributable, and fixable by the team that caused it. Without the gate, the same bad delivery reaches consumers and is discovered by them.
+
+Running both gates from the same check definitions is what keeps this affordable. The rules do not care whether they were triggered by a diff or by an arrival, so a single implementation, invoked from two triggers, gives complete coverage of the two ways a spatial platform actually changes.
+
+## Failure Attribution: Making Red Mean Something
+
+The most expensive property of a badly-designed gate is not slowness; it is ambiguity. A red build that could mean five different things costs an engineer the same investigation every time, and after enough repetitions the investigation stops happening. Attribution is therefore a design goal, not a reporting nicety.
+
+Four categories cover essentially every red build a spatial gate produces, and each should be distinguishable from the job summary alone, without opening a log.
+
+**The change broke a contract.** A schema, CRS, or geometry rule failed on data the change produced. The report should name the rule, the feature identifier, the measured value and the threshold — enough to act on without reproducing locally.
+
+**The data drifted.** The same code now fails against different input. Distinguishing this from the first case requires knowing whether the input changed, which is why recording the input's content hash in the run is worth the small effort: two runs with the same code and different data hashes make the answer immediate.
+
+**The environment moved.** An engine version, a grid package, a base image. These should be nearly impossible if the runtime is pinned, and when they do happen the recorded version fields identify them in seconds.
+
+**Infrastructure failed.** A registry timeout, an unreachable bucket, a runner that ran out of disk. Nothing to do with the data at all, and reporting it in the same colour as a validation failure is what teaches people to re-run first and read second.
+
+| Category | Distinguishing evidence | Right first action |
+|----------|-------------------------|--------------------|
+| Contract broken by the change | Rule name, feature id, value versus threshold | Read the diff |
+| Data drifted | Input content hash differs, code unchanged | Look upstream |
+| Environment moved | Engine version fields differ between runs | Compare the image |
+| Infrastructure failed | Distinct exit code, no validation output | Re-run, then escalate |
+
+The practical implementation is unglamorous and effective: emit a structured summary at the end of every run carrying the code revision, the input hash, the engine versions, and a category for the failure. Everything above then falls out of one line, and the habit of re-running a red build to see if it goes away — which is where most wasted CI time actually goes — stops paying off.
+
+## Frequently Asked Questions
+
+### Should the gate run against the merge commit or the branch head?
+
+The merge commit, always. Testing the branch head answers "did this branch work in isolation", which is not the question a merge gate exists to answer — two branches that each pass can produce a broken result together, and spatial pipelines are unusually prone to it because a schema change in one and a transformation change in the other interact through data rather than through code. Most CI systems can produce the merge result; using it costs nothing and removes an entire class of post-merge surprise.
+
+### How do we stop the gate from being skipped under deadline pressure?
+
+By making the skip visible rather than by trying to prevent it. A documented override that records who used it, when, and why is far healthier than an unbreakable gate, because an unbreakable gate that blocks a genuine emergency will be removed entirely and never come back. Reviewing the override log monthly usually reveals one or two checks that are too slow or too noisy, which is exactly the feedback the gate needs.
+
+### What belongs in the container image versus in the job?
+
+Anything version-pinned and slow belongs in the image: GDAL, PROJ, GEOS, the grid packages, the database client. Anything that changes per commit belongs in the job. The dividing line is how often it changes — an image rebuilt weekly and a job that installs a lockfile in twenty seconds is a good arrangement; an image rebuilt on every push is a slow arrangement with none of the benefits.
+
+### Is it worth running the gate on the default branch as well as on merge requests?
+
+Yes, on a schedule rather than on every push. The scheduled run is what catches drift that no change caused — a base image that moved, an upstream dataset that changed, a certificate that expired — and it distinguishes "our change broke this" from "this was already broken". Without it, the first failure after a quiet week is always ambiguous.
+
+### How should a gate handle a dependency it cannot reach?
+
+Fail with a distinguishable exit, and do not retry silently. An unreachable object store or a missing grid package is an infrastructure fault, not a data fault, and reporting it as a validation failure sends an engineer to look at their geometry. Separating the two in the report — infrastructure red versus data red — is a small change that saves a great deal of misdirected investigation.
 
 ## Conclusion
 
@@ -166,6 +309,8 @@ CI/CD spatial quality gates are what make spatial validation continuous: determi
 ## Related
 
 - [GitHub Actions Spatial Testing](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/github-actions-spatial-testing/) — required status checks that fail the merge on a failing spatial assertion.
+- [Spatial Test Observability and Metrics](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/spatial-test-observability-and-metrics/) — spans, drift objectives, and flake statistics from the gate itself.
+- [Performance Benchmarking Spatial Suites](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/performance-benchmarking-spatial-suites/) — runtime budgets and predicate profiling for the suite the gate runs.
 - [GitLab CI Spatial Gates](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/gitlab-ci-spatial-gates/) — ordered pipeline stages for validate, test and gate.
 - [Containerized GIS Test Runtimes](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/containerized-gis-test-runtimes/) — pinning GDAL, GEOS and PROJ so gates are reproducible.
 - [Choosing Spatial Testing Tools](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/choosing-spatial-testing-tools/) — head-to-head decisions between libraries that enforce the same rule.

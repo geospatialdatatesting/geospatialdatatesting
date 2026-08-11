@@ -17,7 +17,7 @@
       <ul>
         <li><a href="{{ site.url }}/">{{ icon("home", "footer-icon") }}<span>Home</span></a></li>
         {% for s in sections %}
-        <li><a href="{{ site.url }}{{ s.url }}" style="--accent: {{ s.color }}">{{ icon(s.icon, "footer-icon") }}<span>{{ s.url | pageTitle or s.label }}</span></a></li>
+        <li><a href="{{ site.url }}{{ s.url }}" style="--accent-lt: {{ s.color }}; --accent-dk: {{ s.colorDark }}">{{ icon(s.icon, "footer-icon") }}<span>{{ s.url | pageTitle or s.label }}</span></a></li>
         {% endfor %}
       </ul>
     </nav>

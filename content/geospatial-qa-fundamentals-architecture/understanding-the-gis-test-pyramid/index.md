@@ -14,6 +14,7 @@ math: true
 Geospatial data pipelines demand deterministic validation at every stage of transformation, ingestion, and rendering. The **GIS test pyramid** is the strategy that shifts a team away from ad-hoc visual inspection toward a layered, automated hierarchy that prioritizes execution speed, memory efficiency, and strict tolerance enforcement. It sits directly under [Geospatial QA Fundamentals & Architecture](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/) and governs how the [spatial assertions](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/) you write, the [synthetic fixtures](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/) you mock, and the CI/CD jobs you schedule are stacked so that the cheapest checks run first and the most expensive run last. The shape of the pyramid is not decorative: it encodes a cost gradient. A failing coordinate-bounds assertion at the base costs milliseconds; the same defect caught at the rendering apex costs a full pipeline run, a tile rebuild, and a human reviewer.
 
 <svg class="pyr-svg" viewBox="0 0 820 410" role="img" aria-labelledby="pyr-title pyr-desc" preserveAspectRatio="xMidYMid meet">
+  <rect class="svg-bg" x="0" y="0" width="820" height="410" fill="var(--bg)"/>
   <title id="pyr-title">The GIS test pyramid</title>
   <desc id="pyr-desc">A three-band pyramid. The wide base is unit and component validation (geometry, schema and CRS tags) where tests are most numerous and fastest. The middle band is integration and ETL pipelines (reprojection, joins and topology). The narrow apex is system, performance and rendering checks (tiles, end-to-end and pixel diffs). A left arrow pointing up shows that the cost to fix a defect rises toward the apex; a right arrow pointing down shows that test count and execution speed rise toward the base.</desc>
   <style>
@@ -33,7 +34,7 @@ Geospatial data pipelines demand deterministic validation at every stage of tran
     </marker>
   </defs>
   <!-- Apex -->
-  <polygon class="band" points="410,34 510,140 310,140" fill="currentColor" fill-opacity=".17" stroke="var(--brand, currentColor)"/>
+  <polygon class="band" points="410,34 510,140 310,140" fill="currentColor" fill-opacity=".17" style="stroke:var(--brand, currentColor);stroke-opacity:.85"/>
   <text class="lbl" x="410" y="108" text-anchor="middle">Apex</text>
   <text class="sub" x="410" y="126" text-anchor="middle">system · render · perf</text>
   <!-- Middle -->
@@ -195,6 +196,106 @@ Assertion results should be serialized to structured logs (JSON or Parquet) so t
 
 Security boundaries in spatial QA require explicit data masking, attribute redaction for PII, and isolated network policies for tile endpoints. Validation suites must never execute against production databases without read-only replicas and network-egress restrictions. Geometry parsers are an attack surface: a malformed WKT/WKB payload can exhaust memory or trigger pathological recursion, so fuzz fixtures belong at the base layer where they are cheap to run. By integrating security scanning into the test pipeline, teams prevent credential leakage in WMS/WFS configurations and enforce least-privilege access for spatial ETL workers — the discipline developed in full under [security boundaries in spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/).
 
+## Sizing Each Layer: Ratios That Hold Up
+
+The pyramid shape is not an aesthetic preference; it falls out of the arithmetic of feedback time. A base-layer geometry assertion runs in single-digit milliseconds because it touches one geometry and no I/O. A middle-layer reprojection test costs tens to hundreds of milliseconds because it constructs a `GeoDataFrame` and calls into PROJ. An apex-layer rendering or routing test costs seconds because it stands up a service. If the counts were equal at each layer, the apex would dominate wall-clock time by two orders of magnitude and the suite would stop being run on every push — which is the failure the shape exists to prevent.
+
+A ratio that survives contact with real spatial codebases is roughly **20:5:1** — twenty base-layer assertions for every five integration tests and every one system test. That is deliberately less aggressive than the 100:10:1 often quoted for general software, and the reason is specific to this domain: a large share of spatial defects are only observable once real driver, engine, and index code is involved. A pure-Shapely unit test cannot catch a Shapefile field-name truncation, a GiST ordering difference, or a missing PROJ grid, so pushing everything down into the base layer produces a fast suite that proves very little.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 250" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Cost and coverage economics of the three test layers. The base layer holds about twenty assertions at roughly five milliseconds each, totalling about a tenth of a second, and covers predicate logic only. The integration layer holds about five tests at roughly two hundred milliseconds each, totalling one second, and additionally covers drivers, PROJ and schema. The system layer holds about one test at roughly eight seconds, and is the only layer that covers rendering, routing and index behaviour.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="250" fill="var(--bg)"/>
+  <title>Per-layer cost and coverage economics at a 20:5:1 ratio</title>
+  <desc>Three horizontal rows compare the layers. Base: about twenty assertions, five milliseconds each, roughly one tenth of a second total, covering predicate and tolerance logic in isolation. Integration: about five tests, two hundred milliseconds each, roughly one second total, adding driver round-trips, PROJ transformation and schema contracts. System: about one test at eight seconds, the only layer that exercises rendering, routing and spatial index behaviour. The bar lengths show that total runtime grows down the pyramid even as test counts shrink.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">LAYER</text>
+    <text x="150" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">COUNT × UNIT COST</text>
+    <text x="392" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">TOTAL WALL CLOCK</text>
+    <text x="648" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">ONLY LAYER THAT SEES</text>
+    <line x1="8" y1="26" x2="812" y2="26" stroke-width="1" stroke-dasharray="3 3"/>
+    <!-- base -->
+    <rect x="8" y="42" width="128" height="46" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="72" y="63" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Base</text>
+    <text x="72" y="79" text-anchor="middle" font-size="9.5" fill="currentColor">unit · component</text>
+    <text x="150" y="70" font-size="12" fill="currentColor">20 × 5 ms</text>
+    <rect x="392" y="56" width="14" height="18" stroke="var(--brand, currentColor)" stroke-width="1.4"/>
+    <text x="414" y="70" font-size="11" fill="currentColor">0.1 s</text>
+    <text x="648" y="70" font-size="10" fill="currentColor">predicate + tolerance logic</text>
+    <!-- integration -->
+    <rect x="8" y="102" width="128" height="46" rx="7" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="72" y="123" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Integration</text>
+    <text x="72" y="139" text-anchor="middle" font-size="9.5" fill="currentColor">ETL · drivers</text>
+    <text x="150" y="130" font-size="12" fill="currentColor">5 × 200 ms</text>
+    <rect x="392" y="116" width="120" height="18" stroke="var(--accent-blue, currentColor)" stroke-width="1.4"/>
+    <text x="520" y="130" font-size="11" fill="currentColor">1.0 s</text>
+    <text x="648" y="130" font-size="10" fill="currentColor">driver + PROJ + schema</text>
+    <!-- system -->
+    <rect x="8" y="162" width="128" height="46" rx="7" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="72" y="183" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">System</text>
+    <text x="72" y="199" text-anchor="middle" font-size="9.5" fill="currentColor">render · route</text>
+    <text x="150" y="190" font-size="12" fill="currentColor">1 × 8 s</text>
+    <rect x="392" y="176" width="222" height="18" stroke="var(--accent-purple, currentColor)" stroke-width="1.4"/>
+    <text x="622" y="190" font-size="11" fill="currentColor">8.0 s</text>
+    <text x="648" y="190" font-size="10" fill="currentColor">index order + tiles</text>
+    <line x1="8" y1="220" x2="812" y2="220" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="240" font-size="10.5" fill="currentColor">Counts shrink down the pyramid; total runtime still grows — which is why the apex is the layer you ration, not the layer you delete.</text>
+  </g>
+</svg>
+
+Read the diagram the way a budget is read rather than as a rule. The apex is one test and still the most expensive line item, so adding a second apex test is a decision with a visible cost, while adding twenty base assertions is free. What the ratio actually encodes is that *coverage you can only buy at the apex must be bought deliberately*: pick the one or two end-to-end paths that would be catastrophic to break — usually tile generation for the primary basemap and the routing or joining query the product is built on — and let everything else be proven lower down.
+
+Two adjustments are worth making to the ratio in practice. Raise the integration share when your pipeline crosses many formats or CRSs, because that is where driver and transformation defects live and neither neighbouring layer can see them. Lower the apex share to nearly zero when the serving tier is a thin wrapper you do not own; testing someone else's tile server on every commit buys reliability you cannot act on anyway.
+
+## What Belongs in No Layer at All
+
+An underrated part of designing the pyramid is deciding what to keep out of it entirely. Three categories are routinely written as tests and should not be.
+
+**Assertions about third-party engine behaviour.** A test that asserts `shapely.union` produces a valid polygon is testing GEOS, not your code. It will pass for years and then fail on an engine upgrade, at which point it tells you only what the release notes already said. Replace it with a version pin and a scheduled matrix run, which surfaces the same information as an expected signal rather than a surprise.
+
+**Snapshot comparisons of serialised spatial output.** Committing an expected GeoJSON blob and diffing against it is attractive because it is easy to write, and corrosive because every legitimate change produces a large unreviewable diff. Worse, coordinate serialisation is not stable across GDAL versions or platforms, so the snapshot encodes environment as well as intent. Assert the properties you actually care about — feature count, geometry types, CRS, bounds within tolerance, a topology predicate — and let the bytes vary.
+
+**Data quality rules that belong to the producer.** If an upstream team owns the completeness of an attribute, a failing test in your repository blocks your merges for their defect. That check belongs in a data-quality monitor that alerts the owning team, not in a gate that stops your deployment. The distinction is about who can act on the signal: a test gate should only ever fail for something the person who triggered it can fix.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 234" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Routing diagram for three kinds of check that do not belong in the test pyramid. An assertion about third-party engine behaviour is redirected to a version pin plus a scheduled engine matrix. A snapshot comparison of serialised output is redirected to property assertions on feature count, geometry type, CRS and bounds. A data quality rule owned by an upstream producer is redirected to a monitor that alerts the owning team. The shared test for whether something belongs in a gate is whether the person who triggered the run can fix the failure.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="234" fill="var(--bg)"/>
+  <title>Where the three non-pyramid checks should go instead</title>
+  <desc>Three rows, each pairing something teams wrongly write as a test with the mechanism that should carry it. Row one: asserting third-party engine behaviour becomes a pinned version plus a scheduled engine matrix. Row two: a serialised output snapshot becomes property assertions on feature count, geometry type, CRS and bounds within tolerance. Row three: an upstream producer's data quality rule becomes a monitor that alerts the owning team. A footer states the shared test: a gate may only fail for something the person who triggered it can fix.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">WRITTEN AS A TEST</text>
+    <text x="470" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">BELONGS HERE INSTEAD</text>
+    <line x1="8" y1="26" x2="792" y2="26" stroke-width="1" stroke-dasharray="3 3"/>
+    <rect x="8" y="38" width="330" height="44" rx="7" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <text x="24" y="59" font-size="12" font-weight="bold" fill="currentColor">Asserting engine behaviour</text>
+    <text x="24" y="74" font-size="9.5" fill="currentColor">&#8220;union returns a valid polygon&#8221;</text>
+    <rect x="470" y="38" width="322" height="44" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="486" y="59" font-size="12" font-weight="bold" fill="currentColor">Version pin + scheduled matrix</text>
+    <text x="486" y="74" font-size="9.5" fill="currentColor">upgrade shows up as an expected signal</text>
+    <rect x="8" y="94" width="330" height="44" rx="7" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <text x="24" y="115" font-size="12" font-weight="bold" fill="currentColor">Serialised output snapshot</text>
+    <text x="24" y="130" font-size="9.5" fill="currentColor">diffing a committed GeoJSON blob</text>
+    <rect x="470" y="94" width="322" height="44" rx="7" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="486" y="115" font-size="12" font-weight="bold" fill="currentColor">Property assertions</text>
+    <text x="486" y="130" font-size="9.5" fill="currentColor">count · type · CRS · bounds within tolerance</text>
+    <rect x="8" y="150" width="330" height="44" rx="7" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <text x="24" y="171" font-size="12" font-weight="bold" fill="currentColor">Upstream data quality rule</text>
+    <text x="24" y="186" font-size="9.5" fill="currentColor">completeness owned by another team</text>
+    <rect x="470" y="150" width="322" height="44" rx="7" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="486" y="171" font-size="12" font-weight="bold" fill="currentColor">Monitor that pages the owner</text>
+    <text x="486" y="186" font-size="9.5" fill="currentColor">alert, not a blocked merge</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.6">
+      <line x1="346" y1="60" x2="462" y2="60"/>
+      <polygon points="457,55 467,60 457,65" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="346" y1="116" x2="462" y2="116"/>
+      <polygon points="457,111 467,116 457,121" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="346" y1="172" x2="462" y2="172"/>
+      <polygon points="457,167 467,172 457,177" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <line x1="8" y1="206" x2="792" y2="206" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="226" font-size="10.5" fill="currentColor">The shared test: a gate may only fail for something the engineer who triggered the run can actually fix.</text>
+  </g>
+</svg>
+
+Keeping these out is what stops the pyramid from silting up. A suite that grows by accretion eventually contains more tests about the environment than about the software, and its failures stop being informative long before anyone admits it.
+
 ## Common Failure Modes and Gotchas
 
 1. **CRS-unit mismatch in tolerance.** A threshold authored in degrees but applied after reprojection to metres (or vice versa) produces silent false passes. Always reproject both operands to the same metric CRS before measuring distance.
@@ -203,6 +304,28 @@ Security boundaries in spatial QA require explicit data masking, attribute redac
 4. **GEOS version drift.** An unpinned `libgeos` upgrade can change validity and intersection results between local and CI environments. Pin it in the container image and assert the version in a smoke test.
 5. **Floating-point area assertions with absolute epsilon.** A fixed epsilon that suits a building footprint is meaningless for a continental polygon — use the relative bound $\tau_{\text{rel}}$ defined above.
 6. **Snap-to-grid artifacts.** Reprojection or simplification can collapse near-coincident vertices, producing spikes or self-intersections that pass geometry-level checks but fail topology. Validate topology *after* every transform, not only at ingestion.
+
+## Frequently Asked Questions
+
+### Does the pyramid change when most of the logic lives in PostGIS?
+
+It inverts partially. When the transformation is SQL, the base layer becomes small — there is little pure Python to unit test — and the integration layer swells, because a test against a real PostGIS instance is the cheapest thing that exercises the actual artefact. The shape still holds in spirit: the fast layer is now "one query against a tiny fixture table" and the apex is still the full end-to-end serving path. What you must not do is compensate by re-implementing the SQL rule in Shapely and unit-testing that; it proves the translation and nothing else.
+
+### How do I keep the integration layer from needing a live database?
+
+Run PostGIS as a service container in CI and treat it as part of the runner, not as an external dependency. It starts in a couple of seconds from a pinned image, and a schema plus a hundred fixture rows loads in well under a second. Mocking the database at this layer defeats the purpose — the reason the test exists is that the engine's behaviour is what is under test. Save the mocking for the layers where the database is incidental, using the patterns in the guidance on isolating spatial logic from backends.
+
+### Where do performance assertions belong?
+
+In their own scheduled lane rather than in any pyramid layer. Timing assertions inside a functional test make it flaky on shared runners and hide the actual signal, because a machine-to-machine variance of 30 per cent is normal. Track runtime as a metric with a budget and alert on the trend; if a specific query's complexity is a correctness concern, assert on the query plan or the row count touched rather than on elapsed seconds.
+
+### Should each layer use the same fixtures?
+
+No, and sharing them is a common source of slow suites. The base layer wants the smallest geometry that expresses the property — a four-vertex polygon, not a municipality. The integration layer wants a handful of features that cross the interesting boundaries: two CRSs, one anti-meridian case, one null attribute. Only the apex layer wants production-shaped volume. Reusing a single realistic fixture everywhere makes the base layer slow without making it more truthful.
+
+### What is a reasonable target for base-layer runtime?
+
+Fast enough that a developer runs it without being asked — in practice under about ten seconds for the whole base layer on a laptop. Past roughly thirty seconds, people begin relying on CI to run it for them, the feedback loop stretches from seconds to minutes, and the layer stops delivering the one thing it exists for. If it is slower than that, the usual culprit is file I/O in fixtures that should be constructing geometry in memory.
 
 ## Conclusion
 

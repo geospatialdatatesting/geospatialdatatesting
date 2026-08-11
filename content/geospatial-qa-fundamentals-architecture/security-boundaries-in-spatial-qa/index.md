@@ -15,6 +15,7 @@ math: true
 A security boundary in geospatial testing is a deterministic, enforceable line that validation code is not permitted to cross: a tenant whose geometry must never join another tenant's, a coordinate that must never round outside its sensitivity tier, or a memory ceiling a topology check must never breach. As a strategy within [Geospatial QA Fundamentals & Architecture](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/), boundary enforcement reframes security as something the test suite asserts on every commit rather than something an auditor inspects after the fact. This matters in spatial pipelines because the failure modes are silent: a botched coordinate reference system (CRS) transform or an over-permissive bounding box does not throw — it produces plausible, wrong, and sometimes confidential output that flows straight into tile servers and analytical warehouses. The patterns here turn isolation, tolerance, and access control into executable predicates that run inside the same gates as your geometry and schema checks.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 300" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flowchart classifying a spatial QA security boundary into four families — isolation and tenancy, precision and drift, resource and memory, and access and redaction — each branch ending in the predicate that enforces it: ST_Disjoint, equals_exact within tolerance, a bounded batch cap, and snap-to-grid redaction.">
+  <rect class="svg-bg" x="0" y="0" width="780" height="300" fill="var(--bg)"/>
   <title>Classifying a spatial QA security boundary into four enforceable families</title>
   <desc>A root node, "Spatial QA security boundary", splits into four columns. Column one, isolation and tenancy, enforces no cross-tenant join with the predicate ST_Disjoint. Column two, precision and drift, keeps output within the sensitivity grid with equals_exact within tolerance. Column three, resource and memory, prevents heap exhaustion with a bounded batch cap. Column four, access and redaction, keeps sensitive coordinates from a shared sink with snap-to-grid. Each family box feeds a predicate box below it.</desc>
   <g font-family="sans-serif">
@@ -191,6 +192,128 @@ SELECT id, ST_SnapToGrid(geom, 100.0) AS geom FROM sensitive_assets;
 
 Boundary predicates only protect production if they sit on a blocking gate. Wire the pytest suite into the pre-merge job so an isolation or precision failure rejects the merge, and run the heavier batched resource checks as a nightly job against staging-scale fixtures. Pin the geometry stack in the container — `libgeos`, `PROJ`, and `GDAL` — because a minor `PROJ` bump can shift a datum transform by centimetres and quietly trip a tolerance boundary. Emit structured logs (`boundary_family`, `predicate`, `tolerance`, `crs`, `result`) so observability tooling can alert on a rising assertion-failure rate before a rollback is needed. This gating shape is shared across the site's [spatial test pattern design and implementation](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/) work, and the synthetic inputs it depends on come from [test data generation and mocking strategies](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/); the tiered placement of cheap-versus-expensive checks follows the [GIS test pyramid](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/), and the CRS gate itself is detailed in [automating CRS validation in CI pipelines](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/automating-crs-validation-in-ci-pipelines/).
 
+## The Re-identification Boundary
+
+The boundary that most spatial suites miss entirely is the one between a coordinate and a person. Location is quasi-identifying in a way few other attributes are: a handful of visited points is close to unique for an individual, and a single residential coordinate is effectively an identifier on its own. This has a direct, unglamorous consequence for testing — **a test fixture derived from real movement or address data is personal data**, and it inherits every obligation the production dataset carries, including retention limits and deletion requests.
+
+The practical defence is a redaction ladder applied before the data ever reaches a repository, with the strength chosen by what the test actually needs to observe. Detail is dropped in the order that costs the test the least.
+
+| Technique | What it preserves | What it destroys | Right when the test asserts |
+|-----------|-------------------|------------------|-----------------------------|
+| Truncate coordinate precision | Rough position, topology at coarse scale | Sub-metre position | Format, schema, CRS handling |
+| Snap to a grid cell | Cell membership, counts per cell | Position within the cell | Aggregation and binning logic |
+| Spatial jitter within a radius | Statistical distribution | Individual position | Density and heat-map behaviour |
+| Replace with synthetic geometry | Structure and volume only | All real position | Everything else |
+| Aggregate to an administrative area | Area-level totals | Point-level anything | Reporting and roll-up rules |
+
+The bottom row of that table is the one to reach for by default. Most spatial tests assert on structure — is the geometry valid, does the join return the right cardinality, is the CRS preserved — and structure is exactly what synthetic generation reproduces perfectly. Real coordinates buy realism that the assertions were never reading.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 292" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A redaction ladder for spatial fixtures, ordered by how much identifying detail each step removes. Truncating coordinate precision removes sub-metre position. Snapping to a grid cell removes position within the cell. Jittering within a radius removes individual position while preserving distribution. Replacing with synthetic geometry removes all real position while preserving structure and volume. Aggregating to an administrative area removes everything below area level. A vertical axis shows re-identification risk falling as the ladder descends, and a second axis shows which assertions survive at each step.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="292" fill="var(--bg)"/>
+  <title>The redaction ladder: identifying detail removed at each step</title>
+  <desc>Five horizontal bars, descending. The top bar, truncate precision, is drawn longest to show the highest remaining re-identification risk, and is annotated as sufficient only for format and schema assertions. Snap to grid is shorter, suitable for aggregation logic. Jitter within a radius is shorter again, suitable for density behaviour. Synthetic replacement is short and marked as the default choice, suitable for structure, validity, joins and CRS. Aggregate to an administrative area is shortest, suitable only for reporting roll-ups. A downward arrow on the left is labelled re-identification risk falling, and a note on the right states that most spatial assertions read structure, which synthetic data reproduces exactly.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">REDACTION STEP</text>
+    <text x="300" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">RE-IDENTIFICATION RISK</text>
+    <text x="612" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">ASSERTIONS STILL VALID</text>
+    <line x1="8" y1="26" x2="812" y2="26" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="52" font-size="11.5" font-weight="bold" fill="currentColor">Truncate precision</text>
+    <rect x="300" y="38" width="256" height="18" rx="4" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="612" y="52" font-size="10" fill="currentColor">format · schema · CRS</text>
+    <text x="8" y="94" font-size="11.5" font-weight="bold" fill="currentColor">Snap to grid cell</text>
+    <rect x="300" y="80" width="196" height="18" rx="4" stroke-width="1.5" stroke="var(--accent-amber, currentColor)"/>
+    <text x="612" y="94" font-size="10" fill="currentColor">+ binning · counts per cell</text>
+    <text x="8" y="136" font-size="11.5" font-weight="bold" fill="currentColor">Jitter within radius</text>
+    <rect x="300" y="122" width="136" height="18" rx="4" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="612" y="136" font-size="10" fill="currentColor">+ density · heat-map shape</text>
+    <text x="8" y="178" font-size="11.5" font-weight="bold" fill="currentColor">Synthetic replacement</text>
+    <text x="8" y="194" font-size="9.5" font-style="italic" fill="currentColor">default choice</text>
+    <rect x="300" y="164" width="76" height="18" rx="4" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="612" y="178" font-size="10" fill="currentColor">structure · validity · joins · CRS</text>
+    <text x="8" y="226" font-size="11.5" font-weight="bold" fill="currentColor">Aggregate to area</text>
+    <rect x="300" y="212" width="40" height="18" rx="4" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="612" y="226" font-size="10" fill="currentColor">reporting roll-ups only</text>
+    <line x1="286" y1="38" x2="286" y2="230" stroke-width="1.4"/>
+    <polygon points="281,224 291,224 286,234" fill="currentColor" stroke="none"/>
+    <text x="278" y="252" text-anchor="end" font-size="10" fill="currentColor">risk falls</text>
+    <line x1="8" y1="262" x2="812" y2="262" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="282" font-size="10.5" fill="currentColor">Most spatial assertions read structure, not position — so the cheapest row for the test is usually also the safest row for the data subject.</text>
+  </g>
+</svg>
+
+Two failure modes recur when teams try to do this well. The first is **redacting the geometry but not the attributes**: jittering a point while leaving a household identifier, a timestamp sequence, or a rare categorical value attached re-identifies just as effectively as the coordinate did. The second is **redacting at read time rather than at capture time**, which leaves the unredacted data in a repository, a CI cache, and every developer's checkout. Redaction has to happen in the job that produces the fixture, and the raw input must never be written where the test tooling can see it.
+
+## Boundary Failures Are Silent by Construction
+
+Security boundaries differ from correctness boundaries in one respect that shapes how they must be tested: **crossing them usually produces no error**. A query that returns another tenant's polygons returns valid geometry. A log line that echoes a coordinate is a well-formed log line. A test that loads a production extract runs green. Nothing in the stack objects, which means the only way a boundary breach becomes visible is if something is specifically watching for it.
+
+That makes negative assertions the core technique here, and they need to be written more carefully than positive ones. A positive assertion fails when the feature breaks; a negative assertion fails only when the *guard* breaks, and a guard that was never exercised looks identical to a guard that works. The discipline that closes this gap is to prove the guard can fail: each boundary test should include a case that deliberately crosses the line and asserts the crossing is caught. A tenant-isolation test that only ever queries in-scope data proves nothing; one that queries out-of-scope data and asserts an empty result proves the filter exists.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 274" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Why a boundary test needs a deliberate crossing case. In the incomplete arrangement, only in-scope queries are run, so a working filter and a missing filter produce identical green results and the guard is never exercised. In the complete arrangement, an out-of-scope query is also run: with the filter present it returns an empty result and the test passes, and with the filter removed it returns another tenant's rows and the test fails. Only the second arrangement can distinguish a guard that works from a guard that was never invoked.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="274" fill="var(--bg)"/>
+  <title>A boundary test that cannot fail proves nothing</title>
+  <desc>Two panels compared. The incomplete panel sends only an in-scope query through the filter; both a working filter and a deleted filter return the same in-scope rows, so the test is green either way and the guard is never exercised. The complete panel adds an out-of-scope query: when the filter is present the result is empty and the assertion passes, and when the filter is removed the query returns another tenant's rows and the assertion fails. A caption states that only the arrangement with a deliberate crossing can tell a working guard from an absent one.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="26" width="374" height="196" rx="9" stroke-width="1.4" stroke-dasharray="5 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="8" y="18" font-size="11.5" font-weight="bold" fill="currentColor">Incomplete — in-scope query only</text>
+    <rect x="26" y="48" width="150" height="42" rx="7" stroke-width="1.4"/>
+    <text x="101" y="74" text-anchor="middle" font-size="11" fill="currentColor">in-scope query</text>
+    <rect x="212" y="48" width="150" height="42" rx="7" stroke-width="1.4"/>
+    <text x="287" y="68" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">tenant filter</text>
+    <text x="287" y="83" text-anchor="middle" font-size="9" fill="currentColor">present or missing</text>
+    <rect x="26" y="120" width="336" height="40" rx="7" stroke-width="1.4"/>
+    <text x="194" y="145" text-anchor="middle" font-size="11" fill="currentColor">same rows returned either way &#8594; green</text>
+    <text x="194" y="188" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">the guard is never invoked</text>
+    <text x="194" y="206" text-anchor="middle" font-size="9.5" fill="currentColor">deleting it changes nothing the test can see</text>
+    <line x1="176" y1="69" x2="206" y2="69" stroke-width="1.5"/><polygon points="201,64 211,69 201,74" fill="currentColor" stroke="none"/>
+    <line x1="287" y1="90" x2="287" y2="116" stroke-width="1.5"/><polygon points="282,110 292,110 287,120" fill="currentColor" stroke="none"/>
+    <rect x="418" y="26" width="374" height="196" rx="9" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="418" y="18" font-size="11.5" font-weight="bold" fill="currentColor">Complete — adds a deliberate crossing</text>
+    <rect x="436" y="48" width="150" height="42" rx="7" stroke-width="1.4" stroke="var(--brand, currentColor)"/>
+    <text x="511" y="74" text-anchor="middle" font-size="11" fill="currentColor">out-of-scope query</text>
+    <rect x="622" y="48" width="152" height="42" rx="7" stroke-width="1.4"/>
+    <text x="698" y="74" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">tenant filter</text>
+    <rect x="436" y="120" width="164" height="46" rx="7" stroke-width="1.4" stroke="var(--brand, currentColor)"/>
+    <text x="518" y="140" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">filter present</text>
+    <text x="518" y="156" text-anchor="middle" font-size="9.5" fill="currentColor">empty result &#8594; pass</text>
+    <rect x="612" y="120" width="164" height="46" rx="7" stroke-width="1.4" stroke="var(--accent-purple, currentColor)"/>
+    <text x="694" y="140" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">filter removed</text>
+    <text x="694" y="156" text-anchor="middle" font-size="9.5" fill="currentColor">other tenant&#8217;s rows &#8594; fail</text>
+    <text x="605" y="196" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor">the two cases now differ — the guard is real</text>
+    <line x1="586" y1="69" x2="616" y2="69" stroke-width="1.5"/><polygon points="611,64 621,69 611,74" fill="currentColor" stroke="none"/>
+    <g stroke="currentColor" stroke-width="1.4">
+      <path d="M698 90 C 698 104, 518 104, 518 116" fill="none"/><polygon points="513,110 523,110 518,120" fill="currentColor" stroke="none"/>
+      <path d="M698 90 C 698 104, 694 104, 694 116" fill="none"/><polygon points="689,110 699,110 694,120" fill="currentColor" stroke="none"/>
+    </g>
+    <line x1="8" y1="242" x2="792" y2="242" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="262" font-size="10.5" fill="currentColor">Every boundary test needs a case that crosses the line. Without one, a deleted guard and a working guard are the same shade of green.</text>
+  </g>
+</svg>
+
+The same reasoning applies to log redaction. Asserting that a normal run emits no coordinates is weak, because a normal run may have had none to emit. Asserting that a run *given a geometry that triggers an error* still emits no coordinates is the test that matters, since the error path is exactly where raw payloads leak into messages.
+
+## Frequently Asked Questions
+
+### Is a bounding box really identifying?
+
+Often, yes. A tight bounding box around a single feature reveals the feature's position almost as precisely as the geometry does, and bounding boxes are routinely logged as "metadata" precisely because they look harmless. Treat the box as carrying the same classification as the geometry it wraps, and coarsen it before it reaches a log or an error message.
+
+### How do we keep production data out of test environments without blocking debugging?
+
+Provide a sanctioned path instead of relying on discipline. A short-lived, access-logged workspace where an engineer can reproduce an issue against real data, with no ability to copy it out, removes the incentive to quietly download an extract. The failure mode you are guarding against is not malice, it is a tired engineer at the end of an incident.
+
+### Should spatial injection tests use real attack payloads?
+
+Use crafted payloads that exercise the parsing and quoting paths — deeply nested collections, enormous coordinate counts, coordinates at the limits of the type, strings containing quote and comment characters. They belong in the suite as ordinary fixtures. What you should not do is point exploit tooling at a shared environment, which turns a unit test into an incident.
+
+### Where do audit requirements actually bite in a test suite?
+
+At the point where the suite reads regulated data, which most teams do not realise counts as access. If cadastral or personal location data is read by a CI job, that job's identity, the query it ran, and the extent it touched belong in the audit trail exactly as a human's would. Designing fixtures so the suite never touches regulated data is usually cheaper than instrumenting the suite to be auditable.
+
+### Does encryption at rest solve the fixture problem?
+
+No. It protects against media theft, not against the everyday paths that leak fixtures: a repository clone, a CI artefact, a debug log, a screenshot in a ticket. The property you need is that the data in the fixture is not sensitive in the first place, which is why synthetic generation does more for this boundary than any storage control.
+
 ## Common Failure Modes and Gotchas
 
 1. **CRS unit mismatch in the epsilon.** A `1e-6` tolerance is ~0.11 m in `EPSG:4326` but a tenth of a millimetre in a metre-based projection — applying a degree epsilon to projected coordinates makes every drift check pass. Always key tolerance on the CRS unit.
@@ -206,6 +329,9 @@ Security boundaries become trustworthy only when they are deterministic, version
 
 ## Related
 
+- [Redacting Spatial PII in Test Fixtures](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/redacting-spatial-pii-in-test-fixtures/)
+- [Audit Trail Schemas for Coordinate-Level Access Logs](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/audit-trail-schemas-for-coordinate-level-access-logs/)
+- [Scoping Test Database Roles for PostGIS Suites](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/scoping-test-database-roles-for-postgis-suites/)
 - [When to use unit vs integration tests in GIS](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/when-to-use-unit-vs-integration-tests-in-gis/)
 - [Scoping Rules for Map Data Validation](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/)
 - [Spatial Assertion Types Explained](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/)

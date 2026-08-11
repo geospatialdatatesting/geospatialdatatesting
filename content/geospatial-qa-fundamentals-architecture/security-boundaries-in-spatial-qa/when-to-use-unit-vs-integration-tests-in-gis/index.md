@@ -30,6 +30,7 @@ The decision rule below cuts through all four: classify by **what the test depen
 A test is a unit test if and only if it depends on nothing outside the process: no socket, no file descriptor, no database handle. Everything else is an integration test. Aligning this split with the [GIS test pyramid](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/) keeps the fast deterministic checks at the base and the stateful ones above it.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flowchart for classifying a spatial test. First question: does the test need a database, file I/O, or the network? If yes, it is an integration test against PostGIS, files, or OGC services. If no, a second question asks whether it is pure geometry, CRS, or attribute logic only. If yes, it is a unit test that runs in-memory in milliseconds. If no, it falls back to an integration test.">
+  <rect class="svg-bg" x="0" y="0" width="720" height="330" fill="var(--bg)"/>
   <title>Classifying a spatial test as unit or integration by its run-time dependencies</title>
   <desc>A two-question decision tree. The first decision node asks whether the test needs a database, file I/O, or the network; a "yes" branch leads right to an Integration test outcome. A "no" branch leads down to a second decision node asking whether the work is pure geometry, CRS, or attribute logic only; a "yes" branch leads right to a Unit test outcome that runs in-memory in milliseconds, while a "no" branch routes around to the same Integration test outcome.</desc>
   <g font-family="sans-serif">
@@ -76,6 +77,46 @@ A test is a unit test if and only if it depends on nothing outside the process: 
 
 - **Unit tier** — coordinate math, geometry predicates (`intersects`, `contains`, `touches`), CRS projection of in-memory geometries, attribute validation, topology rules. Zero external services; runs in milliseconds.
 - **Integration tier** — reading/writing GeoParquet, GeoJSON or Shapefiles, executing PostGIS queries, validating spatial indexes, orchestrating ETL, and consuming OGC services (WFS/WMS). Validates that isolated components interact correctly under realistic data.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A single-question decision test for classifying a spatial test. Ask whether the assertion's outcome can change without the test file changing. If no, it is a unit test: pure geometry predicates, tolerance arithmetic and winding-order logic, which need only Shapely and pyproj. If yes, name the external thing that can change it — a driver or file format, a database engine and its index, a service response, or a PROJ data package — and it is an integration test that must run against the real component.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="300" fill="var(--bg)"/>
+  <title>One question that classifies a spatial test</title>
+  <desc>A decision diagram. The root question asks whether the outcome of the assertion can change without the test file changing. The no branch leads to the unit tier, listing pure predicate logic, tolerance arithmetic and winding-order rules, with Shapely and pyproj as the only dependencies and a runtime in milliseconds. The yes branch leads to four named external causes, each of which forces the integration tier: a driver or file format, a database engine together with its index, a network service response, and the PROJ data package. A footer notes that if you cannot name the external cause, the test is a unit test being run expensively.</desc>
+  <g font-family="sans-serif">
+    <rect x="216" y="10" width="368" height="52" rx="9" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="400" y="33" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Can this assertion&#8217;s outcome change</text>
+    <text x="400" y="51" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">without the test file changing?</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.5">
+      <path d="M216 36 L 130 36 L 130 92" fill="none"/>
+      <polygon points="125,86 135,86 130,96" fill="var(--brand, currentColor)" stroke="none"/>
+      <path d="M584 36 L 670 36 L 670 92" fill="none"/>
+      <polygon points="665,86 675,86 670,96" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <text x="152" y="60" font-size="11" font-weight="bold" fill="currentColor">no</text>
+    <text x="648" y="60" text-anchor="end" font-size="11" font-weight="bold" fill="currentColor">yes</text>
+    <rect x="18" y="96" width="224" height="86" rx="8" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="130" y="120" text-anchor="middle" font-size="13" font-weight="bold" fill="currentColor">Unit tier</text>
+    <text x="130" y="139" text-anchor="middle" font-size="10" fill="currentColor">predicate logic · tolerance maths</text>
+    <text x="130" y="155" text-anchor="middle" font-size="10" fill="currentColor">winding order · buffer geometry</text>
+    <text x="130" y="172" text-anchor="middle" font-size="10" fill="currentColor">Shapely + pyproj only · milliseconds</text>
+    <rect x="422" y="96" width="360" height="150" rx="8" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="602" y="120" text-anchor="middle" font-size="13" font-weight="bold" fill="currentColor">Integration tier — name the cause</text>
+    <rect x="438" y="132" width="160" height="44" rx="6" stroke-width="1.2"/>
+    <text x="518" y="150" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">Driver / format</text>
+    <text x="518" y="166" text-anchor="middle" font-size="9" fill="currentColor">field truncation · dim drop</text>
+    <rect x="608" y="132" width="160" height="44" rx="6" stroke-width="1.2"/>
+    <text x="688" y="150" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">Engine + index</text>
+    <text x="688" y="166" text-anchor="middle" font-size="9" fill="currentColor">relate result · row order</text>
+    <rect x="438" y="186" width="160" height="44" rx="6" stroke-width="1.2"/>
+    <text x="518" y="204" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">Service response</text>
+    <text x="518" y="220" text-anchor="middle" font-size="9" fill="currentColor">tile bytes · extent header</text>
+    <rect x="608" y="186" width="160" height="44" rx="6" stroke-width="1.2"/>
+    <text x="688" y="204" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">PROJ data package</text>
+    <text x="688" y="220" text-anchor="middle" font-size="9" fill="currentColor">grid files · operation rank</text>
+    <line x1="18" y1="266" x2="782" y2="266" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="18" y="286" font-size="10.5" fill="currentColor">If you cannot name the external cause, it is a unit test being run expensively — move it down and delete the fixture that made it slow.</text>
+  </g>
+</svg>
 
 ## Classification Reference
 
@@ -224,6 +265,47 @@ addopts = -m "unit" --strict-markers -q
 ### Step 4 — Keep real location data out of the unit tier
 
 Because spatial fixtures can encode real coordinates, the boundary is also a security boundary. Inject database URIs via CI secrets (`$POSTGIS_TEST_URI`), never `conftest.py`; round fixture coordinates so they cannot be reverse-geocoded to a real address; block outbound WMS/WFS in unit tests with `responses` or `pytest-httpserver` to prevent accidental metering or data egress; and run integration tests in ephemeral containers whose network policy only reaches approved spatial registries.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 262" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="How pytest markers route the two tiers through CI. A push runs the unit marker selection with no services and a hard timeout, completing in seconds and giving inline feedback. Opening or updating a pull request additionally runs the integration marker selection with a PostGIS service container and real fixture files, completing in minutes and gating the merge. Unmarked tests are rejected by a collection-time hook so no test can silently escape classification.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="262" fill="var(--bg)"/>
+  <title>Marker-driven routing of the unit and integration tiers</title>
+  <desc>Two CI lanes. The push lane selects tests marked unit, runs with no service containers under a hard per-test timeout, finishes in seconds and reports inline in the editor. The pull-request lane runs the same unit selection and then the integration selection, which starts a pinned PostGIS service container and mounts real fixture files, finishes in minutes and controls the merge decision. A third element shows a collection-time hook that fails the run when a test carries neither marker, so nothing escapes classification by omission.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">ON PUSH</text>
+    <rect x="8" y="30" width="128" height="50" rx="25" stroke-width="1.4"/>
+    <text x="72" y="60" text-anchor="middle" font-size="12" fill="currentColor">git push</text>
+    <rect x="176" y="30" width="238" height="50" rx="8" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="295" y="51" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">pytest -m unit</text>
+    <text x="295" y="68" text-anchor="middle" font-size="9.5" fill="currentColor">no services · hard timeout</text>
+    <rect x="454" y="30" width="200" height="50" rx="8" stroke-width="1.4"/>
+    <text x="554" y="51" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">seconds</text>
+    <text x="554" y="68" text-anchor="middle" font-size="9.5" fill="currentColor">inline feedback in the editor</text>
+    <text x="8" y="118" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">ON PULL REQUEST</text>
+    <rect x="8" y="128" width="128" height="50" rx="25" stroke-width="1.4"/>
+    <text x="72" y="158" text-anchor="middle" font-size="12" fill="currentColor">open / sync</text>
+    <rect x="176" y="128" width="238" height="50" rx="8" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="295" y="149" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">pytest -m &#34;unit or integration&#34;</text>
+    <text x="295" y="166" text-anchor="middle" font-size="9.5" fill="currentColor">PostGIS service · real fixture files</text>
+    <rect x="454" y="128" width="200" height="50" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="554" y="149" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">minutes → merge gate</text>
+    <text x="554" y="166" text-anchor="middle" font-size="9.5" fill="currentColor">required status check</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.5">
+      <line x1="136" y1="55" x2="170" y2="55"/><polygon points="165,50 175,55 165,60" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="414" y1="55" x2="448" y2="55"/><polygon points="443,50 453,55 443,60" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="136" y1="153" x2="170" y2="153"/><polygon points="165,148 175,153 165,158" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="414" y1="153" x2="448" y2="153"/><polygon points="443,148 453,153 443,158" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <rect x="672" y="30" width="140" height="148" rx="8" stroke-width="1.4" stroke-dasharray="5 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="742" y="76" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Collection hook</text>
+    <text x="742" y="96" text-anchor="middle" font-size="9.5" fill="currentColor">an unmarked test</text>
+    <text x="742" y="112" text-anchor="middle" font-size="9.5" fill="currentColor">fails the run</text>
+    <text x="742" y="134" text-anchor="middle" font-size="9.5" fill="currentColor">classification cannot</text>
+    <text x="742" y="150" text-anchor="middle" font-size="9.5" fill="currentColor">be skipped by omission</text>
+    <line x1="8" y1="206" x2="812" y2="206" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="226" font-size="10.5" fill="currentColor">The markers are the contract. Without the collection hook, every test a hurried engineer forgets to mark quietly lands in whichever lane happens to select it,</text>
+    <text x="8" y="244" font-size="10.5" fill="currentColor">and the tier boundary erodes one merge at a time.</text>
+  </g>
+</svg>
 
 ## Verification Pattern
 

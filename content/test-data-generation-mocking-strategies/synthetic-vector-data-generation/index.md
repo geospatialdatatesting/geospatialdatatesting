@@ -15,6 +15,7 @@ Synthetic vector data generation is the practice of materialising deterministic,
 Because every generated geometry will eventually be measured against a predicate, the generator and the validator must agree on the same numeric contract. Configure [spatial tolerance thresholds](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/setting-up-spatial-tolerance-thresholds-in-assertions/) once, in the native CRS units of the dataset, and propagate them into both the construction step and the assertion step so that snap-to-grid rounding never produces geometry the test suite then rejects.
 
 <svg class="svd-svg" viewBox="0 0 980 300" role="img" aria-labelledby="svd-path-title svd-path-desc" preserveAspectRatio="xMidYMid meet">
+  <rect class="svg-bg" x="0" y="0" width="980" height="300" fill="var(--bg)"/>
   <title id="svd-path-title">Choosing a synthetic vector generator path</title>
   <desc id="svd-path-desc">A configuration manifest branches on geometry family — point, linestring, polygon, or multi-part collection. Every family can route through a seeded numpy Generator, while point fields may also use PostGIS ST_GeneratePoints. The numpy path emits GeoParquet or GeoJSON; the PostGIS path emits a live database table. All three output targets converge on a single shared topology-and-precision gate — ST_IsValid, set_precision, and SHA-256 checksum — before promotion to an immutable registry.</desc>
   <style>
@@ -259,6 +260,33 @@ def test_snap_grid_compliance(config):
 
 The determinism test is the load-bearing one: it is what converts a flaky generator into a regression baseline. If you split generation across workers for very large fixtures, route that through [async execution for large datasets](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/async-execution-for-large-datasets/) so seed partitioning stays reproducible, and structure the suite per [how to structure pytest-geo for large shapefiles](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/how-to-structure-pytest-geo-for-large-shapefiles/).
 
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A uniform generator compared against a heavy-tailed one, and what each exercises. With uniform generation every partition holds a similar number of features, so worker memory is even and the pipeline passes. With heavy-tailed generation one partition holds an order of magnitude more than the median, which is what exposes the memory ceiling, the timeout and the skewed join that production will eventually hit. The note records that real spatial data is heavy-tailed almost everywhere, so uniform fixtures are the unrealistic ones.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="250" fill="var(--bg)"/>
+  <title>Uniform fixtures hide the skew that breaks pipelines</title>
+  <desc>Two bar charts of features per partition. The uniform chart shows eight bars of near-identical height, annotated that every worker sees the same load and nothing is stressed. The heavy-tailed chart shows one very tall bar and seven short ones, annotated that the tall partition is what exposes the worker memory ceiling, the per-task timeout and the skewed spatial join. A footer states that real spatial data is heavy-tailed almost everywhere, so a uniform fixture is the unrealistic one despite looking tidier.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Uniform generation</text>
+    <line x1="20" y1="140" x2="360" y2="140" stroke-width="1.3"/>
+    <g stroke-width="1.5" stroke="var(--accent-blue, currentColor)">
+      <rect x="30" y="92" width="30" height="48"/><rect x="72" y="88" width="30" height="52"/><rect x="114" y="94" width="30" height="46"/><rect x="156" y="90" width="30" height="50"/>
+      <rect x="198" y="92" width="30" height="48"/><rect x="240" y="86" width="30" height="54"/><rect x="282" y="93" width="30" height="47"/><rect x="324" y="90" width="30" height="50"/>
+    </g>
+    <text x="20" y="164" font-size="10" fill="currentColor">every worker sees the same load</text>
+    <text x="20" y="182" font-size="10.5" font-weight="bold" fill="currentColor">nothing is stressed &#8212; the pipeline passes</text>
+    <text x="432" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Heavy-tailed generation</text>
+    <line x1="444" y1="140" x2="784" y2="140" stroke-width="1.3"/>
+    <g stroke-width="1.5" stroke="var(--brand, currentColor)">
+      <rect x="454" y="34" width="30" height="106"/><rect x="496" y="120" width="30" height="20"/><rect x="538" y="124" width="30" height="16"/><rect x="580" y="122" width="30" height="18"/>
+      <rect x="622" y="127" width="30" height="13"/><rect x="664" y="125" width="30" height="15"/><rect x="706" y="128" width="30" height="12"/><rect x="748" y="126" width="30" height="14"/>
+    </g>
+    <text x="444" y="164" font-size="10" fill="currentColor">one partition an order of magnitude above the median</text>
+    <text x="444" y="182" font-size="10.5" font-weight="bold" fill="currentColor">exposes memory ceiling · timeout · skewed join</text>
+    <line x1="8" y1="204" x2="792" y2="204" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="224" font-size="10.5" fill="currentColor">Real spatial data is heavy-tailed almost everywhere: a few municipalities hold most parcels, a few roads most vertices, a few tiles most features.</text>
+    <text x="8" y="242" font-size="10.5" font-weight="bold" fill="currentColor">The tidy-looking fixture is the unrealistic one.</text>
+  </g>
+</svg>
+
 ## PostGIS and Database-Side Counterparts
 
 When fixtures must live inside a spatial database — for integration tests against a live engine — generate server-side so the data never round-trips through the network. PostGIS exposes `ST_GeneratePoints` for deterministic point fields within a constraining polygon, and the same validity predicates the Python path uses:
@@ -325,6 +353,48 @@ CRS verification belongs in this gate too; wire it in following [automating CRS 
 
 While vector generation focuses on discrete features, comprehensive geospatial QA requires cross-modal validation. Synthetic vector outputs frequently serve as ground truth for [Raster Mocking Techniques](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/raster-mocking-techniques/), enabling pixel-to-geometry alignment tests, zonal statistics verification, and multi-resolution resampling benchmarks. Synchronize vector and raster generation jobs using shared seeds, identical spatial extents, and aligned CRS definitions to maintain deterministic alignment across modalities. Cross-modal gates should verify rasterization fidelity (vector-to-raster conversion preserves topology and attribute aggregation), zonal-statistics accuracy within tolerance, and coordinate-transformation consistency under re-projection. The same comparison rigour applies across serialization formats — see [comparing GeoJSON vs Shapefile outputs in tests](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/cross-format-parity-testing/comparing-geojson-vs-shapefile-outputs-in-tests/).
 
+## How Realistic Does Synthetic Data Need to Be?
+
+The instinct when generating spatial data is to make it look like the real thing, and that instinct is usually wrong. Realism costs generation time, review time, and fixture size, and almost none of it is read by the assertions. The useful question is which *statistical properties* the code under test actually depends on.
+
+Four properties account for nearly all genuine dependencies. **Vertex density**, because algorithm cost and simplification behaviour scale with it. **Spatial clustering**, because index performance and join cardinality depend on whether features are uniformly scattered or concentrated. **Size distribution**, because a suite generated with uniformly-sized features never exercises the skew that breaks partitioning. **Attribute cardinality**, because a join or a group-by behaves differently against ten distinct values than against ten thousand.
+
+Everything else — plausible place names, realistic road curvature, a coastline that resembles a real one — is decoration. It makes fixtures pleasant to look at and does not change a single assertion's outcome.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 268" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Which properties of synthetic data affect test outcomes and which do not. Four properties matter: vertex density drives algorithm cost and simplification behaviour, spatial clustering drives index performance and join cardinality, size distribution exposes partitioning skew, and attribute cardinality changes join and group-by behaviour. Four properties do not matter: plausible names, realistic curvature, believable coastlines and true-to-life colours. The rule given is to reproduce the distributions the code depends on and to ignore appearance entirely.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="268" fill="var(--bg)"/>
+  <title>Distributions that change outcomes versus appearance that does not</title>
+  <desc>Two columns. The left column lists four properties that change test outcomes, each with the mechanism: vertex density, which drives algorithm cost and how simplification behaves; spatial clustering, which drives spatial index performance and spatial join cardinality; size distribution, which is what exposes skew in partitioning; and attribute cardinality, which changes join and group-by behaviour. The right column lists four properties that change nothing: plausible place names, realistic road curvature, believable coastlines and true-to-life styling. A closing rule states that a generator should reproduce the distributions the code depends on and ignore appearance entirely.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Changes what the tests measure</text>
+    <rect x="8" y="30" width="380" height="42" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="50" font-size="11" font-weight="bold" fill="currentColor">Vertex density</text>
+    <text x="24" y="66" font-size="9.5" fill="currentColor">algorithm cost &#183; simplification behaviour</text>
+    <rect x="8" y="82" width="380" height="42" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="102" font-size="11" font-weight="bold" fill="currentColor">Spatial clustering</text>
+    <text x="24" y="118" font-size="9.5" fill="currentColor">index performance &#183; join cardinality</text>
+    <rect x="8" y="134" width="380" height="42" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="154" font-size="11" font-weight="bold" fill="currentColor">Size distribution</text>
+    <text x="24" y="170" font-size="9.5" fill="currentColor">the skew that breaks partitioning</text>
+    <rect x="8" y="186" width="380" height="42" rx="7" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="24" y="206" font-size="11" font-weight="bold" fill="currentColor">Attribute cardinality</text>
+    <text x="24" y="222" font-size="9.5" fill="currentColor">join and group-by behaviour</text>
+    <text x="412" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Changes nothing</text>
+    <rect x="412" y="30" width="380" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="428" y="56" font-size="11" fill="currentColor">Plausible place names</text>
+    <rect x="412" y="82" width="380" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="428" y="108" font-size="11" fill="currentColor">Realistic road curvature</text>
+    <rect x="412" y="134" width="380" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="428" y="160" font-size="11" fill="currentColor">Believable coastlines</text>
+    <rect x="412" y="186" width="380" height="42" rx="7" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <text x="428" y="212" font-size="11" fill="currentColor">True-to-life styling</text>
+    <line x1="8" y1="244" x2="792" y2="244" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="262" font-size="10.5" fill="currentColor">Reproduce the distributions the code depends on; ignore appearance. Fixtures that look convincing and are uniformly distributed test less than ugly, skewed ones.</text>
+  </g>
+</svg>
+
+The skew point deserves the most attention because it is the one that produces production incidents. Real spatial data is heavy-tailed almost everywhere: a few municipalities contain most of the parcels, a few roads carry most of the vertices, a few tiles hold most of the features. A generator drawing uniformly produces a dataset where every partition is the same size, so the pipeline that will later die on one oversized partition passes every test. Generating from a heavy-tailed distribution — even a crude one — is a two-line change that makes the fixture representative in the only way that matters.
+
 ## Common Failure Modes and Gotchas
 
 1. **Snap-grid drift after a GEOS upgrade.** A libgeos minor bump can change `set_precision` rounding at the final decimal, breaking checksum-based idempotency. Pin the stack and record versions in the manifest.
@@ -334,12 +404,26 @@ While vector generation focuses on discrete features, comprehensive geospatial Q
 5. **Float precision bloat in serialization.** IEEE 754 doubles emit 15+ decimals, inflating GeoJSON and breaking deduplication hashes. Apply the snap grid before write, not after read.
 6. **Minimum-area threshold below grid resolution.** If the area floor is smaller than $g^2$, snapped slivers slip past the filter. Keep $\text{min\_area} \ge g^2$.
 
+### Generating for a specific consumer
+
+A last consideration that changes what a generator should emit: who reads the output. A tiling engine cares about vertex counts and feature density per tile, so a fixture for it should vary both deliberately. A routing engine cares about connectivity and node degree, so its fixture should include dead ends and multi-way junctions rather than a pretty network. A reporting pipeline cares about attribute cardinality and null rates and barely about geometry at all.
+
+Generating one universal dataset for all three produces something adequate for none. It is usually less work, and always more useful, to write three small generators whose parameters name the property each consumer depends on.
+
+It is also worth pinning the generator's own dependency versions alongside the pipeline's. A change in how a random generator draws from a distribution, or in how a geometry constructor orders vertices, produces different bytes from the same seed — which surfaces as a mass fixture-hash change that looks alarming and is entirely benign. Recording the versions makes that diagnosis immediate.
+
 ## Conclusion
 
 Synthetic vector data generation is a disciplined engineering practice, not an ad-hoc scripting exercise. By enforcing idempotent pipelines, strict tolerance boundaries, deterministic seeding, and version-pinned geometry stacks, teams eliminate flaky tests, accelerate CI feedback, and guarantee byte-level reproducibility. As one generation modality within [Test Data Generation & Mocking Strategies](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/), it supplies the trustworthy inputs that every spatial assertion, projection check, and index operation depends on.
 
+Treat the generator itself as production code: reviewed, typed, and covered by its own small suite. A generator with a bug produces fixtures that are wrong in a consistent way, which is the hardest kind of test failure to diagnose because everything agrees with everything else.
+
+Where a generator and a production schema must agree, derive the generator from the schema rather than restating it, so the two cannot drift apart silently.
+
 ## Related
 
+- [Writing Faker Providers for WKT and WKB](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/synthetic-vector-data-generation/writing-faker-providers-for-wkt-and-wkb/)
+- [Seeding Deterministic Geometry with NumPy Generator](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/synthetic-vector-data-generation/seeding-deterministic-geometry-with-numpy-generator/)
 - [Test Data Generation & Mocking Strategies](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/) — parent discipline and the controls that apply across all generation modalities.
 - [Raster Mocking Techniques](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/raster-mocking-techniques/) — the gridded counterpart that consumes synthetic vectors as ground truth.
 - [Edge Case Spatial Data Creation](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/edge-case-spatial-data-creation/) — deliberate degenerate geometries that exercise validator resilience.

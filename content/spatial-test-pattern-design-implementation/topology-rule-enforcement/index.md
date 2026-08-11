@@ -14,6 +14,7 @@ math: true
 A topology rule is a deterministic check that interrogates a *relationship between two or more features* — whether parcels overlap, whether utility lines terminate at a node, whether a building falls inside its declared zone — and returns a pass/fail verdict under an explicit tolerance and snapping model. It matters because relationship defects are invisible to single-feature checks: every geometry in a layer can be individually valid yet collectively wrong, with slivers between adjacent polygons, dangling network ends a few micrometres short of their junctions, or holes that should have been filled by a neighbour. This page sits directly beneath [Spatial Test Pattern Design & Implementation](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/), the implementation layer of the [core geospatial QA architecture](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/), and catalogues the relationship-level rules that run *after* geometry is structurally clean but *before* attribute and service checks. It is written for GIS QA engineers, data engineers, and platform teams who need topology checks that behave identically on a laptop and a memory-constrained CI runner.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 264" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Taxonomy of topology rules. A single root, the topology rule, branches into four relational categories. Adjacency and coverage asks whether features tile space, with predicates no-overlap, gap-free coverage and shared boundary. Connectivity asks whether the network is wired, with predicates endpoint snap, node incidence and no dangles. Containment asks whether a feature is inside its parent, with predicates within, contains and point-on-surface. Exclusion asks whether layers are kept apart, with predicates disjoint and must-not-intersect.">
+  <rect class="svg-bg" x="0" y="0" width="1000" height="264" fill="var(--bg)"/>
   <title>The four categories of topology rule and their predicates</title>
   <desc>A top-down tree. The root node, a topology rule, fans into four category nodes — adjacency and coverage, connectivity, containment, and exclusion — each annotated with the relational question it answers. Below each category sits a leaf node listing the named spatial predicates that evaluate that category of rule.</desc>
   <g font-family="sans-serif">
@@ -249,6 +250,7 @@ For datasets exceeding millions of features, decouple the predicate evaluation f
 Topology rules earn their keep only when they run automatically, deterministically, and observably. Wire them into CI as severity-routed gates, and serialise every verdict as structured JSON so platform teams can track relationship-defect rates over time:
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 372" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Severity routing flow for topology verdicts. A topology rule evaluation feeds a severity switch. A critical verdict halts deployment and blocks the merge. A warning verdict routes to a quarantine bucket for manual review. An info verdict appends to an observability stream. Every branch serialises the same structured JSON verdict carrying the rule id, the offending feature uuids, the tolerance delta, and a timestamp.">
+  <rect class="svg-bg" x="0" y="0" width="1000" height="372" fill="var(--bg)"/>
   <title>Severity-routed CI gate for topology verdicts</title>
   <desc>A left-to-right flow. A topology rule evaluation node feeds a diamond severity switch. The switch fans out along three labelled edges: critical to a halt-deployment box, warning to a quarantine-bucket box for manual review, and info to an observability-stream box. A monospace strip along the bottom shows the structured JSON verdict that every branch emits — rule id, feature uuids, tolerance delta and timestamp.</desc>
   <defs>
@@ -306,6 +308,50 @@ Topology rules earn their keep only when they run automatically, deterministical
 
 Pin `libgeos` and `PROJ` in the container image so the relationship engine is bitwise reproducible; an unpinned PROJ grid shift moves coordinates by metres between builds and surfaces as a flaky connectivity failure. Because the same relationships must hold regardless of storage backend, pair these gates with [cross-format parity testing](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/cross-format-parity-testing/) so a rule that passes on GeoParquet also passes on FlatGeobuf, Shapefile, and PostGIS, and with [attribute and metadata checks](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/attribute-metadata-checks/) so a topologically valid network is also referentially intact — no orphaned segments or mismatched CRS metadata.
 
+## Rule Interactions: Why Fixing One Breaks Another
+
+Topology rules are rarely independent, and the coupling is what makes automated remediation dangerous. Closing a gap between two parcels means extending at least one boundary, which can create an overlap with a third. Snapping a dangling node onto the nearest edge fixes connectivity and can shorten a segment below a minimum-length rule. A repair loop that applies rules in isolation will oscillate — each pass fixing the violation the previous pass created — and eventually terminate on an iteration cap rather than on a clean result.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 262" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="How independently applied topology repairs oscillate. Closing a gap by extending a boundary creates an overlap with the neighbouring parcel. Removing that overlap by trimming the boundary re-opens the original gap. The cycle repeats until an iteration cap stops it. The alternative shown alongside is to solve the coverage as one constrained problem: build a shared edge set once, so the boundary between two parcels is a single geometry that cannot simultaneously overlap and leave a gap.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="262" fill="var(--bg)"/>
+  <title>Rule-by-rule repair oscillates; a shared edge set does not</title>
+  <desc>On the left, a cycle of three states. Gap present: the two parcels do not meet. Extending the boundary to close the gap produces the second state, overlap present. Trimming the boundary to remove the overlap returns to the first state. An arrow closes the loop and a label notes that the process halts only on an iteration cap, never on a clean result. On the right, the alternative: a single shared edge is built once and referenced by both parcels, so the boundary is one geometry rather than two independent ones, and the gap and overlap conditions become impossible by construction rather than by repair.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="11.5" font-weight="bold" fill="currentColor">Repairing rule by rule — oscillates</text>
+    <rect x="20" y="40" width="70" height="54" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <rect x="102" y="40" width="70" height="54" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <text x="96" y="112" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">gap</text>
+    <rect x="240" y="40" width="78" height="54" stroke-width="1.6" stroke="var(--accent-amber, currentColor)"/>
+    <path d="M304 40 H382 V94 H304" stroke-width="1.6" stroke="var(--accent-amber, currentColor)" fill="none"/>
+    <text x="311" y="112" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">overlap</text>
+    <g stroke="currentColor" stroke-width="1.5">
+      <path d="M186 54 C 212 54, 216 60, 232 60" fill="none"/><polygon points="227,55 237,60 227,65" fill="currentColor" stroke="none"/>
+      <path d="M232 82 C 216 82, 212 88, 186 88" fill="none"/><polygon points="191,83 181,88 191,93" fill="currentColor" stroke="none"/>
+    </g>
+    <text x="209" y="46" text-anchor="middle" font-size="9" fill="currentColor">extend</text>
+    <text x="209" y="104" text-anchor="middle" font-size="9" fill="currentColor">trim</text>
+    <text x="20" y="146" font-size="10" fill="currentColor">each repair satisfies its own rule and</text>
+    <text x="20" y="162" font-size="10" fill="currentColor">violates the neighbouring one</text>
+    <text x="20" y="184" font-size="10.5" font-weight="bold" fill="currentColor">halts on an iteration cap, not a clean result</text>
+    <line x1="420" y1="30" x2="420" y2="200" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <text x="450" y="18" font-size="11.5" font-weight="bold" fill="currentColor">Shared edge set — correct by construction</text>
+    <rect x="462" y="40" width="80" height="54" stroke-width="1.4"/>
+    <rect x="562" y="40" width="80" height="54" stroke-width="1.4"/>
+    <line x1="552" y1="34" x2="552" y2="100" stroke-width="2.6" stroke="var(--brand, currentColor)"/>
+    <text x="552" y="118" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">one shared edge</text>
+    <text x="462" y="146" font-size="10" fill="currentColor">both parcels reference the same geometry,</text>
+    <text x="462" y="162" font-size="10" fill="currentColor">so there is nothing to fall out of step</text>
+    <text x="462" y="184" font-size="10.5" font-weight="bold" fill="currentColor">gap and overlap are impossible, not repaired</text>
+    <line x1="8" y1="212" x2="792" y2="212" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="232" font-size="10.5" fill="currentColor">The test-suite consequence: assert coverage as a whole — total area against the boundary, and a single dissolved geometry with no interior rings —</text>
+    <text x="8" y="248" font-size="10.5" fill="currentColor">rather than asserting each pairwise rule and hoping the set is consistent.</text>
+  </g>
+</svg>
+
+This is also the argument for storing coverages as a topology rather than as independent polygons where the database supports it. When the shared edge is the stored object and each face references it, the class of defect disappears at the storage layer and the test suite is left checking that the topology was built correctly rather than policing thousands of pairwise relationships forever.
+
+The testing consequence is concrete. Assert the coverage property rather than the pairwise properties: dissolve the layer and check that the result is a single polygon whose area matches the sum of the parts and whose interior contains no rings. That one assertion catches gaps, overlaps, and slivers together, cannot oscillate, and runs in a single pass. Keep the pairwise rules for *diagnosis* — they tell you which pair is at fault once the coverage assertion has already failed — rather than as the gate itself.
+
 ## Common Failure Modes and Gotchas
 
 1. **Confusing touch with overlap.** Two polygons sharing only an edge are *not* overlapping, but a careless `intersects` check flags them. Use the DE-9IM mask `F***1****` or `overlaps()` to target true interior intersection.
@@ -323,6 +369,7 @@ Topology rule enforcement gives an engineer a decision procedure: identify which
 
 ## Related Pages
 
+- [Validating Shared Boundaries Between Adjacent Polygons](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/topology-rule-enforcement/validating-shared-boundaries-between-adjacent-polygons/)
 - [Geometry Validation Patterns](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/geometry-validation-patterns/)
 - [Attribute & Metadata Checks](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/attribute-metadata-checks/)
 - [Cross-Format Parity Testing](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/cross-format-parity-testing/)

@@ -146,6 +146,7 @@ class CRSValidator:
 The control flow is a route-then-gate:
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 458" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Route-then-gate control flow of the CRS validator. A dataset path enters a File extension decision. Vector extensions route to validate_vector, raster extensions route to validate_raster, and unsupported extensions raise a ValueError immediately. The vector and raster paths merge into a single CRS-equals-expected decision: a yes returns True, a no raises CRSValidationError.">
+  <rect class="svg-bg" x="0" y="0" width="760" height="458" fill="var(--bg)"/>
   <title>The validator routes by file extension, then both data paths share one CRS-equality gate</title>
   <desc>The dataset path flows into a File extension diamond with three branches. The vector branch reaches validate_vector and the raster branch reaches validate_raster; the unsupported branch terminates in raise ValueError. validate_vector and validate_raster both feed a shared CRS equals expected diamond, whose yes branch returns True and whose no branch raises CRSValidationError.</desc>
   <g font-family="sans-serif">
@@ -270,6 +271,63 @@ jobs:
 
 For local development, wrap the validator in a `pre-commit` hook so CRS drift is caught before a push — shifting the check left and reducing CI queue congestion.
 
+### Reading the residual, not just the maximum
+
+A CI job that reports only the largest round-trip residual throws away the signal that tells you *which* defect you have. Plot or bucket the residuals against position and three unmistakable signatures appear, each with a different fix.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 250" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Three residual signatures from a CRS round-trip check, shown as scatter panels. In the first, every point is displaced by the same vector, indicating a missing datum grid file. In the second, displacement grows with distance from the projection origin, indicating precision loss or a wrong zone. In the third, points are mirrored across the diagonal, indicating a latitude and longitude axis order swap. Each panel names the fix: install the grid, pin the operation or split the zone, and set always_xy on the transformer.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="250" fill="var(--bg)"/>
+  <title>Three residual signatures and what each one means</title>
+  <desc>Three square scatter panels side by side. Panel one, titled systematic offset, shows every expected point paired with an actual point displaced by an identical short vector; the diagnosis is a missing datum grid file and the fix is to install the PROJ grid package. Panel two, titled magnitude-scaled drift, shows residual arrows that are tiny near the projection origin and grow towards the edge; the diagnosis is precision loss or the wrong UTM zone and the fix is to pin the operation or split the data by zone. Panel three, titled axis swap, shows points reflected across the diagonal so that x and y have exchanged roles; the diagnosis is latitude and longitude order and the fix is to construct the transformer with always_xy set to true.</desc>
+  <g font-family="sans-serif">
+    <!-- panel 1 -->
+    <rect x="8" y="26" width="248" height="150" rx="8" stroke-width="1.3"/>
+    <text x="8" y="18" font-size="11.5" font-weight="bold" fill="currentColor">1 · Systematic offset</text>
+    <g stroke-width="1.3">
+      <circle cx="60" cy="70" r="3.4"/><circle cx="130" cy="56" r="3.4"/><circle cx="190" cy="104" r="3.4"/><circle cx="96" cy="140" r="3.4"/><circle cx="212" cy="150" r="3.4"/>
+    </g>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.4">
+      <circle cx="78" cy="82" r="3.4"/><circle cx="148" cy="68" r="3.4"/><circle cx="208" cy="116" r="3.4"/><circle cx="114" cy="152" r="3.4"/><circle cx="230" cy="162" r="3.4"/>
+      <line x1="63" y1="73" x2="74" y2="79"/><line x1="133" y1="59" x2="144" y2="65"/><line x1="193" y1="107" x2="204" y2="113"/><line x1="99" y1="143" x2="110" y2="149"/><line x1="215" y1="153" x2="226" y2="159"/>
+    </g>
+    <text x="20" y="196" font-size="10" fill="currentColor">every point moved by the same vector</text>
+    <text x="20" y="214" font-size="10.5" font-weight="bold" fill="currentColor">→ missing datum grid</text>
+    <text x="20" y="232" font-size="10" fill="currentColor">install the PROJ grid package</text>
+    <!-- panel 2 -->
+    <rect x="286" y="26" width="248" height="150" rx="8" stroke-width="1.3"/>
+    <text x="286" y="18" font-size="11.5" font-weight="bold" fill="currentColor">2 · Magnitude-scaled drift</text>
+    <circle cx="322" cy="158" r="4" stroke-width="1.3" stroke-dasharray="2 2"/>
+    <text x="332" y="170" font-size="9" fill="currentColor">origin</text>
+    <g stroke="var(--accent-blue, currentColor)" stroke-width="1.5">
+      <line x1="352" y1="140" x2="356" y2="137"/><polygon points="354,133 360,137 354,141" fill="var(--accent-blue, currentColor)" stroke="none"/>
+      <line x1="400" y1="114" x2="410" y2="107"/><polygon points="407,102 416,107 407,112" fill="var(--accent-blue, currentColor)" stroke="none"/>
+      <line x1="452" y1="86" x2="470" y2="74"/><polygon points="466,68 478,74 466,80" fill="var(--accent-blue, currentColor)" stroke="none"/>
+      <line x1="492" y1="60" x2="518" y2="44"/><polygon points="513,37 528,44 513,51" fill="var(--accent-blue, currentColor)" stroke="none"/>
+    </g>
+    <text x="298" y="196" font-size="10" fill="currentColor">error grows with distance from origin</text>
+    <text x="298" y="214" font-size="10.5" font-weight="bold" fill="currentColor">→ wrong zone or precision loss</text>
+    <text x="298" y="232" font-size="10" fill="currentColor">pin the operation; split by zone</text>
+    <!-- panel 3 -->
+    <rect x="564" y="26" width="248" height="150" rx="8" stroke-width="1.3"/>
+    <text x="564" y="18" font-size="11.5" font-weight="bold" fill="currentColor">3 · Axis swap</text>
+    <line x1="580" y1="42" x2="796" y2="160" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <g stroke-width="1.3">
+      <circle cx="614" cy="66" r="3.4"/><circle cx="660" cy="82" r="3.4"/><circle cx="700" cy="60" r="3.4"/>
+    </g>
+    <g stroke="var(--accent-purple, currentColor)" stroke-width="1.4">
+      <circle cx="654" cy="112" r="3.4"/><circle cx="690" cy="140" r="3.4"/><circle cx="646" cy="150" r="3.4"/>
+    </g>
+    <g stroke="var(--accent-purple, currentColor)" stroke-width="1.1" stroke-dasharray="3 3">
+      <line x1="616" y1="69" x2="651" y2="109"/><line x1="662" y1="85" x2="688" y2="137"/><line x1="698" y1="63" x2="648" y2="147"/>
+    </g>
+    <text x="576" y="196" font-size="10" fill="currentColor">points mirrored across the diagonal</text>
+    <text x="576" y="214" font-size="10.5" font-weight="bold" fill="currentColor">→ latitude/longitude order</text>
+    <text x="576" y="232" font-size="10" fill="currentColor">construct with always_xy=True</text>
+  </g>
+</svg>
+
+Only the second signature is ever a candidate for widening the tolerance, and even then the honest fix is usually to split the dataset by zone rather than to accept a larger budget. The first and third are outright bugs that a looser threshold merely conceals — which is why the CI job should emit the residual distribution as an artefact, not a single scalar. Recording the mean, the 95th percentile, and the maximum alongside the coordinate of the worst offender turns a red build into a diagnosis before anyone opens a terminal.
+
 ## Verification Pattern
 
 Prove the gate works with fixtures of known authority codes rather than production data. Synthetic fixtures here are exactly the use case described in [mocking geospatial data for tests](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/): generate GeoJSON and GeoTIFF with deliberate CRS configurations and assert both the pass and fail paths.
@@ -319,6 +377,7 @@ pytest test_crs_validator.py -q
 Because not every layer needs identical enforcement, keep the strictness in config: web tile caches demand exact `EPSG:3857` alignment, while analytical pipelines may accept `EPSG:4326` with an explicit axis-order declaration. Never log raw coordinate arrays or bounding boxes in CI output — emit metadata hashes, EPSG codes, and assertion results only, in line with the [security boundaries for spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/).
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 268" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Comparison matrix of five CRS edge cases, the check that catches each, and the symptom if it is missed. Anti-meridian wrap: assert the authority code, never an inferred bounding box, or the bounds check reports a near-global extent. Polar or authority axis order: assert axis_info[0].direction equals always_xy, or coordinates silently swap while CRS.equals still passes. Missing or null CRS: raise on crs is None with no default assumed, or a reader defaults to EPSG:4326 and the ambiguity reaches production. Mixed Z and M coordinates: compare the compound versus horizontal CRS code, or the vertical is undefined and EPSG:5773 compares unequal to its 2D counterpart. ESRI:102100 versus EPSG:3857: enable allow_equivalent with ignore_axis_order, or a valid legacy ArcGIS export is rejected outright.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="268" fill="var(--bg)"/>
   <title>Which CRS check catches each edge case, and the symptom when it is missed</title>
   <desc>A three-column table. The columns are CRS edge case, the check that catches it, and the failure symptom if missed. Rows cover anti-meridian wrap, polar or authority axis order, missing or null CRS, mixed Z and M coordinates, and ESRI:102100 versus EPSG:3857 Web Mercator.</desc>
   <g font-family="sans-serif">

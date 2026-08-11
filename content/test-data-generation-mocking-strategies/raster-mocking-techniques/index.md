@@ -16,6 +16,7 @@ A mock raster is never just a random array. It is a contract: band topology, pix
 
 <figure class="diagram">
 <svg class="rmt-svg" viewBox="0 0 980 360" role="img" aria-labelledby="rmt-tree-title rmt-tree-desc" preserveAspectRatio="xMidYMid meet">
+  <rect class="svg-bg" x="0" y="0" width="980" height="360" fill="var(--bg)"/>
   <title id="rmt-tree-title">Decision tree for choosing a mock raster family</title>
   <desc id="rmt-tree-desc">Starting from a single fixture node, the pixel-value semantics question branches into four mock raster families. Single-band continuous uses uint8 or uint16 with nodata 0 and a pixel-drift tolerance under 0.5 percent. Multi-band spectral uses uint16 with nodata 0 and an inter-band correlation tolerance of plus or minus 0.02. DEM or elevation uses float32 with nodata minus 9999.0 and a vertical RMSE tolerance under 0.05 metres. Categorical or classified uses uint8 with nodata 255 and requires exact class equality.</desc>
   <style>
@@ -234,6 +235,34 @@ def test_mock_raster_meets_contract(tmp_path):
 
 The byte-identity assertion is the regression backstop: if a library upgrade silently changes GeoTIFF tag ordering or compression defaults, this test catches it before the mock reaches a consuming pipeline.
 
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Three ways to hold a mock raster during a test, ordered by cost. An in-memory NumPy array with a profile dictionary costs nothing and exercises array logic only. A rasterio MemoryFile costs a fraction of a millisecond and additionally exercises the driver, the profile round trip and windowed reads without touching the filesystem. A temporary file on disk costs a file write and is the only option that exercises overviews, external sidecars and anything reading by path. The recommendation is to default to MemoryFile and reach for a temporary file only when a path is genuinely required.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="250" fill="var(--bg)"/>
+  <title>Array, MemoryFile, or a temporary file</title>
+  <desc>Three options for holding a mock raster. The plain NumPy array with a separate profile dictionary is free and exercises only array arithmetic, with no driver involved. The rasterio MemoryFile costs a fraction of a millisecond and additionally exercises the GeoTIFF driver, the profile round trip through real metadata, and windowed reads, all without touching the filesystem. The temporary file on disk costs an actual write and is the only option that exercises overviews, external sidecar files, and any code path that takes a filesystem path. A recommendation marks MemoryFile as the default and the temporary file as a deliberate choice when a path is genuinely needed.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="40" width="248" height="150" rx="9" stroke-width="1.4"/>
+    <text x="132" y="66" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">NumPy array + dict</text>
+    <text x="24" y="94" font-size="10" fill="currentColor">cost: none</text>
+    <text x="24" y="116" font-size="10" fill="currentColor">exercises: array arithmetic</text>
+    <text x="24" y="142" font-size="10" font-weight="bold" fill="currentColor">no driver involved at all</text>
+    <text x="24" y="166" font-size="9.5" font-style="italic" fill="currentColor">good for pure statistics logic</text>
+    <rect x="276" y="40" width="248" height="150" rx="9" stroke-width="1.8" stroke="var(--brand, currentColor)"/>
+    <text x="400" y="66" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">rasterio MemoryFile</text>
+    <text x="292" y="94" font-size="10" fill="currentColor">cost: a fraction of a millisecond</text>
+    <text x="292" y="116" font-size="10" fill="currentColor">exercises: driver + profile + windows</text>
+    <text x="292" y="142" font-size="10" font-weight="bold" fill="currentColor">real metadata, no filesystem</text>
+    <text x="292" y="166" font-size="9.5" font-style="italic" fill="currentColor">the default choice</text>
+    <rect x="544" y="40" width="248" height="150" rx="9" stroke-width="1.4" stroke="var(--accent-purple, currentColor)"/>
+    <text x="668" y="66" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Temporary file</text>
+    <text x="560" y="94" font-size="10" fill="currentColor">cost: an actual write</text>
+    <text x="560" y="116" font-size="10" fill="currentColor">exercises: overviews + sidecars</text>
+    <text x="560" y="142" font-size="10" font-weight="bold" fill="currentColor">the only one with a path</text>
+    <text x="560" y="166" font-size="9.5" font-style="italic" fill="currentColor">when code demands a filename</text>
+    <line x1="8" y1="212" x2="792" y2="212" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="232" font-size="10.5" fill="currentColor">Default to the middle column. It buys the driver, the profile round trip and windowed reads for almost nothing, which is where most raster defects live.</text>
+  </g>
+</svg>
+
 ## PostGIS Raster Counterparts
 
 When the consumer is a database rather than a file, the same fixture must land as a PostGIS `raster` column. Load the generated GeoTIFF with `raster2pgsql`, then assert the server-side metadata matches the manifest — this is the gridded equivalent of the connection isolation covered in [mocking PostGIS connections](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/best-practices-for-mocking-postgis-connections/):
@@ -257,6 +286,59 @@ Asserting `ST_SRID` and `ST_BandNoDataValue` on the loaded tile closes the same 
 
 Mock generation belongs in the same CI gate as the assertions that consume it. Generate the fixture in a setup stage, run the contract test, and pin the geospatial runtime so that GDAL, GEOS, and PROJ versions cannot drift between developer machines and the runner — an unpinned PROJ release can shift a corner coordinate past `max_crs_deviation_meters` with no code change. Emit structured log events (fixture seed, CRS, dimensions, tolerance deltas, output checksum) so a failed gate is diagnosable from logs alone. Pair this with [automated CRS validation in CI](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/automating-crs-validation-in-ci-pipelines/) so projection regressions surface at merge time, and feed the mock into [cross-format parity testing](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/cross-format-parity-testing/) when the pipeline writes the same grid to more than one driver. Where the fixture sits in the broader test hierarchy is governed by the [GIS test pyramid](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/): mock-backed unit checks at the base, integration tests over coupled raster–vector artifacts above them.
 
+## The Raster Properties a Mock Must Get Right
+
+Vector mocking is mostly about geometry; raster mocking is mostly about *metadata*, and the asymmetry catches teams out. A mock raster whose pixel values are perfect but whose geotransform is wrong will pass every statistical assertion and fail every alignment one — and alignment is where real raster pipelines break.
+
+Six properties carry almost all of the risk, and a mock that gets these right can have entirely arbitrary pixel values without weakening a single test.
+
+| Property | What breaks when the mock gets it wrong | Cheap way to get it right |
+|----------|------------------------------------------|---------------------------|
+| Geotransform | Every overlay, clip and reprojection lands offset | Derive from an explicit origin and pixel size, never hard-code six numbers |
+| CRS | Alignment silently compares different spaces | Set it explicitly; assert it after writing |
+| Nodata value | Statistics include fill; masks come out inverted | Declare it, and make some pixels actually equal it |
+| Dtype | Overflow or precision loss on arithmetic | Match production exactly, including signedness |
+| Band count and order | Index-based band access reads the wrong band | Name the bands in the fixture's description |
+| Block or tile size | Windowed reads behave differently than production | Match the production creation options |
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 268" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Why raster alignment failures come from metadata rather than pixels. Two rasters are drawn with identical pixel content. The first pair shares a geotransform, so their grids line up cell for cell and an overlay is meaningful. The second pair has geotransforms differing by half a pixel, so the grids are offset and every overlay silently resamples, changing values without raising an error. The note states that a mock with arbitrary pixel values and a correct geotransform tests more than one with realistic pixels and a wrong one.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="268" fill="var(--bg)"/>
+  <title>Identical pixels, different geotransforms</title>
+  <desc>Two comparisons. On the left, two raster grids with the same origin and pixel size are drawn overlapping exactly, cell boundary on cell boundary, annotated that an overlay is a direct cell-to-cell operation and values are preserved. On the right, two grids with origins differing by half a pixel are drawn offset from one another, annotated that every overlay must resample, so values change without any error being raised and a statistical assertion still passes. A footer states that a mock with arbitrary pixel values and a correct geotransform exercises more than one with realistic pixels and an incorrect geotransform.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Same geotransform &#8212; grids align</text>
+    <g stroke-width="1.4" stroke="var(--brand, currentColor)">
+      <rect x="30" y="40" width="120" height="120"/>
+      <line x1="70" y1="40" x2="70" y2="160"/><line x1="110" y1="40" x2="110" y2="160"/>
+      <line x1="30" y1="80" x2="150" y2="80"/><line x1="30" y1="120" x2="150" y2="120"/>
+    </g>
+    <g stroke-width="1.4" stroke="var(--accent-blue, currentColor)" stroke-dasharray="5 4">
+      <rect x="180" y="40" width="120" height="120"/>
+      <line x1="220" y1="40" x2="220" y2="160"/><line x1="260" y1="40" x2="260" y2="160"/>
+      <line x1="180" y1="80" x2="300" y2="80"/><line x1="180" y1="120" x2="300" y2="120"/>
+    </g>
+    <text x="30" y="186" font-size="10" fill="currentColor">cell boundary on cell boundary</text>
+    <text x="30" y="204" font-size="10.5" font-weight="bold" fill="currentColor">overlay is exact &#8212; values preserved</text>
+    <text x="432" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Half-pixel offset &#8212; grids do not align</text>
+    <g stroke-width="1.4" stroke="var(--brand, currentColor)">
+      <rect x="454" y="40" width="120" height="120"/>
+      <line x1="494" y1="40" x2="494" y2="160"/><line x1="534" y1="40" x2="534" y2="160"/>
+      <line x1="454" y1="80" x2="574" y2="80"/><line x1="454" y1="120" x2="574" y2="120"/>
+    </g>
+    <g stroke-width="1.4" stroke="var(--accent-purple, currentColor)" stroke-dasharray="5 4">
+      <rect x="624" y="60" width="120" height="120"/>
+      <line x1="664" y1="60" x2="664" y2="180"/><line x1="704" y1="60" x2="704" y2="180"/>
+      <line x1="624" y1="100" x2="744" y2="100"/><line x1="624" y1="140" x2="744" y2="140"/>
+    </g>
+    <text x="454" y="206" font-size="10" fill="currentColor">origins differ by half a pixel</text>
+    <text x="454" y="224" font-size="10.5" font-weight="bold" fill="currentColor">every overlay resamples &#8212; silently</text>
+    <line x1="8" y1="240" x2="792" y2="240" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="260" font-size="10.5" fill="currentColor">A mock with arbitrary pixel values and a correct geotransform tests far more than one with realistic pixels and a wrong one. Metadata is the payload.</text>
+  </g>
+</svg>
+
+The nodata row rewards a moment's thought, because getting it half-right is common. Declaring a nodata value without ever writing that value into the array produces a fixture that never exercises masking; writing the value without declaring it produces one where the fill is silently treated as data and drags every statistic. A correct raster mock does both — declares the value in the profile and places it in a known region of the array — so the test can assert both that the mask has the expected shape and that statistics computed over the valid region ignore the fill.
+
 ## Common Failure Modes and Gotchas
 
 1. **Legacy global RNG.** Calling `numpy.random.seed()` plus bare `numpy.random.*` functions leaks state across tests and breaks determinism. Always use an explicit `numpy.random.default_rng(seed)` generator scoped to the fixture.
@@ -269,9 +351,19 @@ Mock generation belongs in the same CI gate as the assertions that consume it. G
 
 These pathologies are exactly the boundary conditions catalogued in [Edge Case Spatial Data Creation](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/edge-case-spatial-data-creation/); promoting each one to a first-class fixture ensures gridded engines degrade gracefully rather than failing catastrophically on real data.
 
+### A note on fixture size
+
+Raster fixtures grow faster than anyone expects, and a suite that commits a handful of realistically-sized arrays quickly becomes a repository nobody enjoys cloning. Generate rather than commit wherever the fixture is deterministic, and where a file genuinely must exist, keep it as small as the assertion allows — a 32 by 32 grid exercises tiling, masking and alignment exactly as well as a 4096 by 4096 one, and reads in microseconds rather than milliseconds.
+
+The exception is any test about block or overview behaviour, which needs an array large enough to contain several blocks. Sizing those deliberately, and documenting why they are large, keeps them from being "optimised" away by someone tidying the fixture directory.
+
+Finally, assert the profile after writing rather than trusting the dictionary you passed in. Drivers silently adjust creation options they cannot honour — a block size that does not divide the raster, a compression the build lacks — and reading the profile back is the only way to learn that the fixture you thought you built is not the one on disk.
+
 ## Conclusion
 
 Treating mock rasters as version-controlled contracts — fixed CRS, declared nodata, seeded distributions, and tolerances enforced on both sides of the generate-validate loop — turns gridded test data from a source of flakiness into a deterministic foundation for spatial QA. Build the fixture from a pinned manifest, gate it with the narrowest tolerance the consumer can survive, and the rest of the pipeline inherits that reliability. For the surrounding strategy and the sibling generation modalities, return to [Test Data Generation & Mocking Strategies](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/).
+
+Where a fixture must be large, generate it at session scope and reuse it across the module rather than rebuilding per test; the array construction usually costs more than the assertions it supports.
 
 ## Related
 

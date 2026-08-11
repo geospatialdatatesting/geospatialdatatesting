@@ -5,7 +5,7 @@ slug: geospatial-qa-fundamentals-architecture
 type: overview
 breadcrumb: "QA Fundamentals & Architecture"
 datePublished: 2025-11-12
-dateModified: 2026-07-13
+dateModified: 2026-08-10
 mermaid: false
 math: true
 ---
@@ -27,6 +27,7 @@ Production-grade spatial QA requires a decoupled, environment-parity architectur
 4. **Service-Level Spatial Validation** — verify tile generation, spatial joins, buffer operations, and routing outputs against baseline fixtures.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 130" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Four-stage spatial QA pipeline: schema and contract validation, geometric integrity checks, transformation and projection verification, and service-level spatial validation, each isolated as its own failure domain.">
+  <rect class="svg-bg" x="0" y="0" width="780" height="130" fill="var(--bg)"/>
   <title>Core spatial QA pipeline stages</title>
   <desc>A left-to-right flow of four decoupled stages. Stage one validates schema and contract (type, CRS, attributes); stage two checks geometric integrity (rings, self-intersections, slivers); stage three verifies transformation and projection (datum, axis order, units); stage four runs service-level spatial validation (tiles, joins, buffers). Each stage feeds the next.</desc>
   <!-- Stage A -->
@@ -114,6 +115,7 @@ A defensible fixture strategy rests on three rules. First, **every fixture is ve
 These fixtures feed directly into the lower tiers of the [GIS test pyramid](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/): fast unit checks consume the small, hand-curated edge-case set, while integration and service tiers draw on larger generated collections.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 170" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Catalogue of five edge-case fixtures: anti-meridian crossing breaks bounding boxes, polar features break Web Mercator, degenerate geometries have zero area or length, empty geometries return null predicates, and mixed Z/M features lose dimensionality on write.">
+  <rect class="svg-bg" x="0" y="0" width="780" height="170" fill="var(--bg)"/>
   <title>Edge-case fixture catalogue</title>
   <desc>Five labelled thumbnails. Anti-meridian: a polygon split across the plus-or-minus 180 degree line, bounding box inverts. Polar region: a feature above 85 degrees latitude where Web Mercator is undefined. Degenerate: a collapsed ring with zero area or length and a duplicate vertex. Empty: a valid row carrying GEOMETRYCOLLECTION EMPTY whose predicates return null. Mixed Z/M: a 3D feature whose extra dimensions are silently dropped on write. Each thumbnail names the predicate it breaks.</desc>
   <g font-family="sans-serif">
@@ -176,6 +178,7 @@ Observability is what turns a passing suite into a trustworthy one. Export valid
 The version fields are not optional. When a nightly job regresses, the first question is always "did an engine change?" — recording PROJ, GEOS, and GDAL versions in every log line answers it without re-running the pipeline.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 280" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Two-lane CI/CD gate timeline: a pre-merge lane runs fast schema and topology checks on every push into a merge gate, while a nightly lane runs heavy spatial joins, raster alignment and CRS round-trip audits. Both lanes emit validation outcomes to a Prometheus and OTel metrics sink where spatial drift is tracked as an SLO.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="280" fill="var(--bg)"/>
   <title>CI/CD spatial QA gate timeline</title>
   <desc>The pre-merge lane runs on every push: a push triggers a fast schema and contract check, then a geometry and topology check, then a merge gate. The nightly lane runs on a schedule: heavy spatial joins, raster alignment, and a CRS round-trip audit against larger generated fixtures. The merge gate and the CRS audit both feed a metrics sink built on Prometheus and OTel, where measured drift against the tolerance budget becomes a service-level objective.</desc>
   <g font-family="sans-serif">
@@ -237,6 +240,57 @@ The version fields are not optional. When a nightly job regresses, the first que
   </g>
 </svg>
 
+## Coordinate Reference System Testing as a First-Class Layer
+
+Of the four pipeline stages, transformation and projection verification is the one teams most often fold into "geometry checks" — and it is the one that fails most expensively, because a CRS defect is *systematic*. A self-intersecting polygon corrupts one feature; a datum applied without its grid shift file moves every feature in the dataset by the same one-to-two metres, which no per-feature validity predicate will ever flag. That asymmetry is why [coordinate reference system testing](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/coordinate-reference-system-testing/) deserves its own family of assertions rather than a line inside the geometry suite.
+
+Three distinct properties have to be asserted separately, because each fails independently of the others:
+
+- **Identity** — the CRS the data *declares* matches the CRS the data actually *uses*. A GeoPackage whose `srs_id` says EPSG:27700 while its coordinates are plainly in degrees is a contract failure that no numerical tolerance detects. Compare `gdf.crs.to_epsg()` against the value in the pipeline manifest and fail on mismatch.
+- **Fidelity** — a forward transform followed by its inverse returns the original coordinate within the round-trip budget from the tolerance table above. This catches missing grid files, wrong pipeline selection when several transformation paths exist between two datums, and axis-order swaps that cancel out under one direction but not the other.
+- **Authority** — the transformation actually chosen by PROJ is the one the organisation intends. PROJ frequently offers multiple operations between a datum pair with accuracies from 0.01 m to 5 m, and it picks by internal ranking. Pinning the operation by name, or asserting on the reported accuracy, is the difference between a reproducible pipeline and one that silently improves — or degrades — when the runner's PROJ data package is bumped.
+
+The fidelity property is the one worth writing maths for. If $T$ is the forward transformation and $T^{-1}$ its inverse, the round-trip residual for a coordinate $p$ is
+
+$$r(p) = \lVert T^{-1}(T(p)) - p \rVert$$
+
+and the gate asserts $\max_{p \in P} r(p) \le \tau$ over a fixture set $P$ chosen to span the CRS domain — not a single centroid. A round-trip that is exact at the projection's origin can drift by metres at the edge of the zone, so the fixture set must include corner cases at the extremes of the valid area, immediately outside it, and across any zone boundary the data crosses.
+
+The point of testing all three properties together is that they degrade in different directions. Identity failures are loud and cheap to catch. Fidelity failures are quiet and expensive. Authority failures are invisible until an upgrade changes the answer — which is precisely the class of regression that version-pinning the engine, and recording `proj_version` in the structured log, exists to make visible.
+
+## Choosing Where a Check Runs
+
+Every assertion in this architecture can usually be expressed in at least two places: in-process against a `GeoDataFrame`, or server-side as SQL against PostGIS. The choice is not stylistic. It determines what the test can prove, how fast it runs, and whether it is testing your logic or the database's.
+
+Push a check **into the database** when the production code path also runs in the database. A topology rule enforced at serving time by `ST_Relate` should be tested by `ST_Relate`, because GEOS-in-PostGIS and GEOS-in-Shapely can differ at boundary-touching cases even at the same version. Testing the rule in Python then shipping it as SQL tests a translation, not the artefact. Database-side checks also win decisively on volume: an exclusion constraint evaluated over a GiST index touches a fraction of the rows that a Python loop would materialise.
+
+Keep a check **in-process** when it is a unit-level property of your own transformation code, when it needs to run before anything is persisted, or when the failure needs rich diagnostics. `explain_validity` returning `Self-intersection[12.0 4.5]` into a pytest assertion message is far more actionable than a constraint violation with a row id. In-process checks are also the only option in the pre-merge lane if standing up a database service would dominate the job's runtime.
+
+| Property under test | Run it | Why |
+|---------------------|--------|-----|
+| Schema and declared CRS | In-process | No spatial engine needed; fails in milliseconds |
+| Per-feature validity | In-process | Needs the diagnostic string, not just a boolean |
+| Adjacency, gaps, overlaps across a layer | Database | Set-level predicate over an index; Python is quadratic |
+| Join cardinality and result ordering | Database | The index implementation is part of what is under test |
+| Transformation round-trip drift | In-process | Depends on the PROJ build the application uses |
+| Serving-tier contract (tiles, extents) | Service-level | Only an end-to-end call exercises the real stack |
+
+The cost of getting this wrong is a suite that is green and meaningless. The most common instance is a topology rule verified in Shapely, deployed as a PostGIS constraint, and never once exercised against the engine that enforces it in production.
+
+## Failure Taxonomy and Triage
+
+A mature spatial suite is judged less by how many defects it catches than by how quickly an engineer can classify the ones it reports. Spatial failures fall into four families, and each has a different first move.
+
+**Contract failures** — wrong geometry type, missing attribute, declared-versus-actual CRS mismatch. These are deterministic, cheap, and always the data producer's problem. Triage is a one-line diff between the manifest and the file's metadata; there is nothing to reproduce.
+
+**Structural failures** — invalid rings, self-intersections, slivers, disconnected interiors. Deterministic given a fixed engine, but the failing feature must be captured as an artefact or the report is unusable. A suite that reports "412 invalid geometries" without emitting the offending WKB has not finished its job; a suite that uploads a quarantine GeoPackage lets an engineer open the failure in a desktop GIS in under a minute.
+
+**Numerical failures** — drift beyond the tolerance budget, precision collapse, area or length deltas after reprojection. These are the ones that provoke the wrong reaction. The instinct is to widen the tolerance until the suite is green; the correct move is to determine whether the drift is *systematic* (a constant offset, meaning a transformation or datum problem) or *distributed* (proportional to coordinate magnitude, meaning a precision problem). Plotting the residual against position separates the two immediately, and only the second is ever legitimately addressed by adjusting a threshold.
+
+**Environmental failures** — the same input producing different output on a different runner. Always an unpinned dependency: a GEOS minor version, a PROJ data package, a GDAL driver default, or an unordered result set that happened to be stable locally. These are the only failures where the correct first action is to compare engine versions rather than look at the data at all, which is why every structured log line carries them.
+
+The practical consequence for architecture is that the four families need different retention policies. Contract and environmental failures need only the log line. Structural failures need the geometry artefact. Numerical failures need the *distribution* of residuals, not a single worst value — a check that records only the maximum drift throws away the one signal that tells an engineer which of the two numerical causes they are looking at.
+
 ## Security & Governance
 
 Spatial pipelines routinely handle sensitive location intelligence, so the QA layer inherits real security obligations. Untrusted WKT/WKB and GeoJSON payloads are an injection surface: a crafted geometry string can carry malformed coordinates that trigger pathological engine behaviour, or — when concatenated into SQL — enable spatial injection. The defensive patterns for parameterizing geometry inputs, redacting coordinate-level PII, and recording audit trails are the subject of [Security Boundaries in Spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/); the core rule is that validation workflows must never echo raw coordinates into logs or error messages, since a single point can re-identify an individual.
@@ -252,6 +306,32 @@ Governance is the other half: not every dataset warrants identical rigor. Cadast
 
 Scoping in this way keeps the heavy gates aimed at the data that justifies them, which is what prevents QA from becoming the bottleneck that teams route around.
 
+## Frequently Asked Questions
+
+### Where should tolerance values actually live?
+
+In a version-controlled configuration file that both the pipeline and the test suite read — never as literals in test bodies. The file should express each threshold with its CRS unit and the data class it applies to, so a reviewer can see at a glance that a cadastral budget is in centimetres and a basemap budget is in degrees. Keeping it beside the infrastructure definitions means a tolerance change goes through the same review as a schema change, which is the intent: widening a threshold is a product decision, not a test fix.
+
+### How many fixtures does a spatial suite actually need?
+
+Fewer than most teams assume, provided each one is chosen for a defect class rather than for realism. A suite with one fixture per failure mode — anti-meridian, polar, degenerate, empty, mixed dimensionality, invalid ring, duplicate identifier — plus one representative production-shaped extract will catch more regressions than a hundred sampled real-world files, because sampled data contains only the defects that survived upstream cleaning. Realism belongs in the nightly tier; the pre-merge tier wants pathology.
+
+### Should validation run before or after the transformation stage?
+
+Both, and they are different checks. Validating before catches producer defects while the input is still attributable to its source. Validating after catches defects the pipeline itself introduced, which is the only way to distinguish "bad data arrived" from "we broke it". Running only the post-transform check is the more common mistake and it makes every failure look like your own bug.
+
+### What makes a spatial test flaky, and how is that different from a normal flaky test?
+
+Almost always non-determinism in ordering or in engine version rather than in timing. A spatial join returns rows in index order, so the same query against an R-tree and a GiST index yields the same set in a different sequence; an assertion that compares serialised output rather than sets fails intermittently as the planner changes its mind. The fix is to compare sets or to sort explicitly by a stable key, never to add a retry.
+
+### Is it worth testing against more than one GEOS or PROJ version?
+
+Yes, but as a scheduled matrix rather than on every commit. Pin one version for the pre-merge lane so that lane is fast and reproducible, and run a nightly matrix across the versions you plan to upgrade into. That arrangement surfaces engine-driven changes as a dedicated, expected signal instead of as a mysterious failure on the day someone rebuilds the image.
+
+### How do you keep validation from becoming the pipeline bottleneck?
+
+By scoping depth to data classification and by splitting the suite on cost rather than on subject. Public basemap tiles do not need a survey-grade round-trip audit; regulated cadastral data does. Once the classification drives the profile, the expensive checks run against a small fraction of the volume, and the pre-merge lane stays in the seconds-to-low-minutes range where engineers will actually keep it.
+
 ## Conclusion
 
 Geospatial QA is a foundational engineering discipline that bridges data science, platform reliability, and spatial mathematics. By treating coordinate transformations, topology enforcement, and service contracts as first-class pipeline components — each with explicit tolerances, versioned fixtures, observable metrics, and a security boundary — teams eliminate silent spatial regressions, guarantee metric consistency across projections, and scale validation alongside production workloads. The architecture here is the deterministic, observable, and secure base on which every specific assertion type, test pattern, and data-generation strategy elsewhere on this site is built.
@@ -264,4 +344,5 @@ Geospatial QA is a foundational engineering discipline that bridges data science
 - [Security Boundaries in Spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/) — injection prevention, PII redaction, and audit trails.
 - [Scoping Rules for Map Data Validation](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/) — matching validation depth to data classification.
 - [Spatial Test Pattern Design & Implementation](https://www.geospatialdatatesting.org/spatial-test-pattern-design-implementation/) — the companion body of work on geometry, topology, and parity test patterns.
+- [Coordinate Reference System Testing](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/coordinate-reference-system-testing/) — asserting CRS identity, round-trip fidelity, and transformation authority.
 - [CI/CD Spatial Quality Gates](https://www.geospatialdatatesting.org/ci-cd-spatial-quality-gates/) — wiring these checks into GitHub Actions and GitLab gates on pinned runtimes.

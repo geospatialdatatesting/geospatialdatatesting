@@ -14,6 +14,7 @@ math: true
 Edge case spatial data creation is the practice of *deliberately* synthesising the geometries that break naive validators — zero-area slivers, self-intersecting rings, near-coincident vertices, anti-meridian crossings, and empty or `NaN`-bearing coordinates — so that a pipeline's failure handling is proven *before* a real dataset triggers it in production. As one of the three generation modalities under [Test Data Generation & Mocking Strategies](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/), it complements [synthetic vector data generation](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/synthetic-vector-data-generation/), which produces *nominal* features, by producing the deliberately malformed ones. Where nominal fixtures confirm the happy path, edge-case fixtures confirm that `make_valid`, snap-to-grid, and rejection routing behave deterministically. This page covers the taxonomy of spatial edge cases, a config-driven generator built on the Shapely 2.x API, its PostGIS counterparts, how the suite slots into memory-safe CI gates, and the failure modes that quietly let degenerate geometry slip through.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 400" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flowchart for edge-case generation. A generation request branches into five edge-case families: degenerate, topology-violating, precision-truncated, boundary-condition and empty or null. All five feed a deterministic seeded synthesiser that emits expected-invalid geometry, which passes through a validation gate combining is_valid and a tolerance check. An output classified as expected-invalid is kept as a fixture; one that is accidentally valid is sent back to the synthesiser to be regenerated with tighter parameters.">
+  <rect class="svg-bg" x="0" y="0" width="780" height="400" fill="var(--bg)"/>
   <title>How a generation request is routed through five edge-case families to a validation gate</title>
   <desc>A request fans out to five family boxes — degenerate, topology, precision, boundary and empty or null. Their outputs are collected into a single deterministic seeded synthesiser that emits expected-invalid geometry. A validation gate applying is_valid plus a tolerance check then splits the result: expected-invalid geometries are kept as fixtures, while accidentally valid ones loop back to the synthesiser for regeneration with tighter parameters.</desc>
   <g font-family="sans-serif">
@@ -309,7 +310,8 @@ with psycopg2.connect(dsn) as conn, conn.cursor() as cur:
 
 Edge-case generation is a first-class pipeline stage, not an ad-hoc script. Each run loads the version-pinned tolerance matrix, hashes it into the artifact manifest, and emits a structured log so a failure is traceable to the exact config and seed that produced it. The synthesised fixtures feed both [synthetic vector workflows](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/synthetic-vector-data-generation/) — to build multi-layer GeoPackages that mix nominal and malformed features — and [raster mocking techniques](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/raster-mocking-techniques/), where degenerate boundaries and precision limits propagate into nodata handling and extent clipping.
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 176" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Edge-case generation pipeline strip with six stages, left to right. Stage one: commit. Stage two: load the version-pinned tolerance matrix from YAML. Stage three: a seeded factory emits five edge-case families. Stage four: a validation gate buckets each output by family. Stage five: a structured JSON log records the config hash, seed, per-bucket counts and peak resident memory. Stage six: the gate decides to merge or block.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -2 796 146" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Edge-case generation pipeline strip with six stages, left to right. Stage one: commit. Stage two: load the version-pinned tolerance matrix from YAML. Stage three: a seeded factory emits five edge-case families. Stage four: a validation gate buckets each output by family. Stage five: a structured JSON log records the config hash, seed, per-bucket counts and peak resident memory. Stage six: the gate decides to merge or block.">
+  <rect class="svg-bg" x="-8" y="-2" width="796" height="146" fill="var(--bg)"/>
   <title>The edge-case generation stage as a six-step pipeline strip</title>
   <desc>A left-to-right pipeline: commit, then load the version-pinned tolerance matrix from YAML, then a seeded factory emits five edge-case families, then a validation gate buckets each output by family, then a structured JSON log captures the config hash, seed, per-bucket counts and peak resident memory, and finally the gate either merges or blocks the change.</desc>
   <g font-family="sans-serif">
@@ -368,6 +370,57 @@ Memory safety is the constraint that shapes the whole stage. High-cardinality ed
 
 Pin `libgeos` and `PROJ` in the runner image: a floating dependency version can change axis order or topology snapping between runs, which silently alters whether a borderline fixture is classified as valid and breaks the reproducibility the whole stage exists to guarantee. Wire the suite into the same gate the rest of [Test Data Generation & Mocking Strategies](https://www.geospatialdatatesting.org/test-data-generation-mocking-strategies/) uses, running it on every PR that touches a geospatial transformation module.
 
+## Proving the Generator Still Generates Defects
+
+An edge-case suite has a failure mode of its own, and it is quiet: the generator stops producing the defect it claims to. A refactor normalises a coordinate, a library upgrade repairs on construction, a snap tolerance changes — and the fixture that used to be a bowtie is now a valid polygon. Every test still passes, and the coverage is gone.
+
+The defence is a **meta-assertion**: each generator is accompanied by a test asserting that its output *is* defective in the named way. A bowtie generator must produce something for which `is_valid` returns false; an empty-geometry generator must produce something for which `is_empty` returns true; an anti-meridian generator must produce something whose naive bounding box spans more than 180 degrees. These tests are trivial to write and they are the only thing standing between a defect suite and a slow slide into testing nothing.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="How an edge-case suite silently loses its coverage, and the meta-assertion that prevents it. Without a meta-assertion the generator quietly starts producing valid geometry after a refactor, the pipeline handles it correctly, the test passes, and nobody learns that the defect is no longer being generated. With a meta-assertion the generator's output is checked first: if it is not defective in the named way, that test fails immediately with a message saying the generator stopped generating the defect.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="240" fill="var(--bg)"/>
+  <title>The meta-assertion that keeps a defect suite honest</title>
+  <desc>Two sequences. Without a meta-assertion: a refactor normalises the generator's output, the geometry is now valid, the pipeline handles it correctly, the test passes and the loss of coverage is invisible. With a meta-assertion: the generator's output is checked against the defect it claims to produce before anything else runs, so a generator that has quietly started producing valid geometry fails immediately with a message naming the defect it was supposed to create.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="11.5" font-weight="bold" fill="currentColor">Without a meta-assertion</text>
+    <rect x="8" y="30" width="164" height="40" rx="7" stroke-width="1.4"/>
+    <text x="90" y="55" text-anchor="middle" font-size="10.5" fill="currentColor">refactor normalises</text>
+    <rect x="196" y="30" width="164" height="40" rx="7" stroke-width="1.4" stroke-dasharray="4 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="278" y="55" text-anchor="middle" font-size="10.5" fill="currentColor">output now valid</text>
+    <rect x="384" y="30" width="164" height="40" rx="7" stroke-width="1.4"/>
+    <text x="466" y="55" text-anchor="middle" font-size="10.5" fill="currentColor">pipeline handles it</text>
+    <rect x="572" y="30" width="220" height="40" rx="7" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="682" y="47" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">test passes</text>
+    <text x="682" y="63" text-anchor="middle" font-size="9" fill="currentColor">coverage lost, invisibly</text>
+    <text x="8" y="118" font-size="11.5" font-weight="bold" fill="currentColor">With a meta-assertion</text>
+    <rect x="8" y="130" width="164" height="40" rx="7" stroke-width="1.4"/>
+    <text x="90" y="155" text-anchor="middle" font-size="10.5" fill="currentColor">refactor normalises</text>
+    <rect x="196" y="130" width="240" height="40" rx="7" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="316" y="147" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">assert not is_valid(fixture)</text>
+    <text x="316" y="163" text-anchor="middle" font-size="9" fill="currentColor">checked before anything else</text>
+    <rect x="460" y="130" width="332" height="40" rx="7" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="626" y="147" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">fails: &#8220;generator no longer produces a bowtie&#8221;</text>
+    <text x="626" y="163" text-anchor="middle" font-size="9" fill="currentColor">the loss is reported, not absorbed</text>
+    <g stroke="currentColor" stroke-width="1.4">
+      <line x1="172" y1="50" x2="190" y2="50"/><polygon points="185,45 195,50 185,55" fill="currentColor" stroke="none"/>
+      <line x1="360" y1="50" x2="378" y2="50"/><polygon points="373,45 383,50 373,55" fill="currentColor" stroke="none"/>
+      <line x1="548" y1="50" x2="566" y2="50"/><polygon points="561,45 571,50 561,55" fill="currentColor" stroke="none"/>
+    </g>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.4">
+      <line x1="172" y1="150" x2="190" y2="150"/><polygon points="185,145 195,150 185,155" fill="var(--brand, currentColor)" stroke="none"/>
+      <line x1="436" y1="150" x2="454" y2="150"/><polygon points="449,145 459,150 449,155" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <line x1="8" y1="196" x2="792" y2="196" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="216" font-size="10.5" fill="currentColor">Every generator in an edge-case suite needs one of these. They take a line each and they are the only defence against a defect suite that has quietly</text>
+    <text x="8" y="234" font-size="10.5" fill="currentColor">become a suite of well-formed geometry passing tests that no longer mean anything.</text>
+  </g>
+</svg>
+
+### Naming fixtures after the defect, not the shape
+
+A small convention pays for itself repeatedly: name each fixture for the defect it provokes rather than for what it looks like. `bowtie_polygon` describes a shape and tells a reader nothing about why it exists; `polygon_failing_ogc_validity` states the contract being probed and survives a change in how the defect is constructed. The same applies to the tests that consume them — a test named for the pipeline behaviour it pins, such as `test_invalid_geometry_is_quarantined_not_repaired`, remains meaningful after the fixture is regenerated a different way.
+
+The payoff shows up during triage. When a suite reports four failures, defect-named fixtures let an engineer group them by cause from the names alone, before opening a single file. Shape-named ones require reading the generator to work out what each was for, which is the step that turns a five-minute triage into an afternoon.
+
 ## Common Failure Modes and Gotchas
 
 1. **The edge case quietly becomes valid.** A refactor of the generator — or a bumped `GEOS` — can turn a bowtie into a valid `MultiPolygon`, so the fixture stops exercising the failure path. Always assert the *expected* invalidity (`assert not is_valid`), not just that the geometry exists.
@@ -376,6 +429,8 @@ Pin `libgeos` and `PROJ` in the runner image: a floating dependency version can 
 4. **Anti-meridian handled with a naive bounding box.** A polygon spanning $\pm180°$ produces a `minx/maxx` envelope ~358° wide, so a plain bbox filter treats it as global and either drops or double-counts it. Use a wrap-aware envelope and normalise with `ST_ShiftLongitude` server-side.
 5. **`NaN`/`Inf` ordinates reaching a predicate.** Non-finite coordinates crash or silently corrupt DE-9IM evaluation. Guard with `np.isfinite` and an `is_empty` check before any spatial operation, and route non-finite input to explicit rejection.
 6. **Materialising the whole fixture set in memory.** Building every edge case into one `GeoDataFrame` for convenience defeats the memory-safety goal. Yield features iteratively and stream them to a GeoPackage so the OOM behaviour you are testing for is real.
+
+A last practical note: keep the edge-case suite separate from the representative-data suite, even when both run in the same job. They fail for different reasons and are read by different people, and mixing them means a producer-facing report is cluttered with deliberately-broken fixtures that were never real data.
 
 ## Conclusion
 

@@ -13,6 +13,7 @@ math: true
 Mocking geospatial data is the practice of substituting live spatial sources — tile servers, geocoders, spatial databases, raster stores — with deterministic, in-memory stand-ins so that spatial logic can be validated in isolation. It matters because production spatial sources introduce schema drift, network latency, and unpredictable feature density that make assertions flaky and non-reproducible. This pattern sits inside the broader [Geospatial QA Fundamentals & Architecture](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/) discipline: where that parent body of work defines the pipeline shape and precision policy, this page focuses on *how to build the fixtures and doubles* that feed every layer of that pipeline. Unlike conventional software mocking, spatial mocking must preserve coordinate reference system (CRS) alignment, topological validity, and geometric precision — a mock polygon that silently self-intersects or drifts across a [CRS transformation](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/) defeats the test it was meant to support. A mature approach treats mock data as versioned, byte-reproducible artifacts provisioned alongside the test runner rather than scraped from disk at runtime.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 360" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Decision flowchart for choosing a spatial mock strategy. The spatial source under test branches by data class into vector geometry, raster tile, PostGIS connection, and external API, each resolving to a concrete test double and the test tier it serves.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="360" fill="var(--bg)"/>
   <title>Choosing a spatial mock strategy by data class and test tier</title>
   <desc>A top-down decision flow. The root node, spatial source under test, fans out to four data classes. Vector geometry resolves to an in-memory GeoDataFrame at the unit tier. A raster tile or array resolves to a synthetic numpy band stack at the unit and integration tiers. A PostGIS connection resolves to a Dockerised PostGIS instance at the integration tier. An external API resolves to a recorded response payload at the integration and end-to-end tiers.</desc>
   <defs>
@@ -214,6 +215,130 @@ Provision the database via Docker Compose or a Kubernetes operator with read-onl
 
 Mock fixtures must integrate cleanly into automated deployment pipelines, not just pass locally. Configure `pytest` to run spatial tests in isolated worker pools with `pytest-xdist`, respecting GDAL/OGR thread-safety limits so parallel workers don't corrupt shared driver state. Cache generated fixtures as CI artifacts (GitHub Actions, GitLab CI) to avoid recomputing the same seeded geometries on every run. Pin the container's `libgeos` and `PROJ` versions so a runner upgrade cannot silently change a geometry function's result. Pre-commit hooks should validate CRS consistency and geometry validity before a merge, and each spatial check should emit structured log output — the CRS pair, tolerance value, and pass/fail predicate — so failures are diagnosable from the log alone. How these gates layer across the test hierarchy is governed by [Understanding the GIS Test Pyramid](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/understanding-the-gis-test-pyramid/): in-memory vector doubles back the unit tier, recorded payloads and Dockerised PostGIS back the integration tier, and scaled-down production snapshots back the end-to-end tier. The cardinality of those snapshots is bounded by [Scoping Rules for Map Data Validation](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/), which keeps fixtures inside explicit bounding boxes and feature-density caps so execution stays deterministic.
 
+## Choosing Fidelity: The Four-Level Ladder
+
+"Mock it" is not a single decision — it is a choice among four levels of fidelity, each buying a different amount of truth for a different amount of runtime. Picking the level deliberately is what separates a suite that is fast *and* meaningful from one that is merely fast.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 296" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="A four-rung ladder of test-double fidelity for spatial data. Rung one, a literal payload such as a hard-coded WKT string, costs microseconds and proves only parsing and branching. Rung two, an in-memory GeoDataFrame, costs milliseconds and additionally proves predicate and tolerance logic. Rung three, an embedded engine such as SpatiaLite or GeoPackage on disk, costs tens of milliseconds and additionally proves SQL, driver and type coercion behaviour. Rung four, an ephemeral real service such as a pinned PostGIS container, costs seconds and is the only rung that proves index behaviour, planner choices and row ordering.">
+  <rect class="svg-bg" x="0" y="0" width="820" height="296" fill="var(--bg)"/>
+  <title>Four levels of double fidelity and what each one proves</title>
+  <desc>Four stacked rungs rising left to right. Rung one is a literal payload, a hard-coded WKT or GeoJSON string, at microsecond cost, proving only that parsing and branching work. Rung two is an in-memory GeoDataFrame at millisecond cost, proving predicate selection and tolerance arithmetic. Rung three is an embedded engine, SpatiaLite or a GeoPackage on disk, at tens of milliseconds, proving SQL text, driver round-trips and type coercion. Rung four is an ephemeral real service, a pinned PostGIS container, at seconds, and is the only rung that proves index selection, planner behaviour and row ordering. A caption advises choosing the lowest rung that can still observe the property under test.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="18" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">FIDELITY →</text>
+    <text x="812" y="18" text-anchor="end" font-size="10.5" font-weight="bold" fill="currentColor" letter-spacing=".04em">← SPEED</text>
+    <rect x="8" y="212" width="192" height="60" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="104" y="234" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">1 · Literal payload</text>
+    <text x="104" y="250" text-anchor="middle" font-size="9.5" fill="currentColor">hard-coded WKT / GeoJSON</text>
+    <text x="104" y="265" text-anchor="middle" font-size="9.5" fill="currentColor">microseconds</text>
+    <rect x="212" y="158" width="192" height="60" rx="8" stroke-width="1.5" stroke="var(--brand, currentColor)"/>
+    <text x="308" y="180" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">2 · In-memory frame</text>
+    <text x="308" y="196" text-anchor="middle" font-size="9.5" fill="currentColor">GeoDataFrame, no I/O</text>
+    <text x="308" y="211" text-anchor="middle" font-size="9.5" fill="currentColor">milliseconds</text>
+    <rect x="416" y="104" width="192" height="60" rx="8" stroke-width="1.5" stroke="var(--accent-blue, currentColor)"/>
+    <text x="512" y="126" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">3 · Embedded engine</text>
+    <text x="512" y="142" text-anchor="middle" font-size="9.5" fill="currentColor">SpatiaLite · GeoPackage</text>
+    <text x="512" y="157" text-anchor="middle" font-size="9.5" fill="currentColor">tens of milliseconds</text>
+    <rect x="620" y="50" width="192" height="60" rx="8" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="716" y="72" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">4 · Ephemeral service</text>
+    <text x="716" y="88" text-anchor="middle" font-size="9.5" fill="currentColor">pinned PostGIS container</text>
+    <text x="716" y="103" text-anchor="middle" font-size="9.5" fill="currentColor">seconds</text>
+    <g stroke="currentColor" stroke-width="1.3" stroke-dasharray="4 3">
+      <line x1="200" y1="228" x2="212" y2="200"/>
+      <line x1="404" y1="174" x2="416" y2="146"/>
+      <line x1="608" y1="120" x2="620" y2="92"/>
+    </g>
+    <text x="8" y="42" font-size="10" fill="currentColor">proves: parsing + branching</text>
+    <text x="212" y="42" font-size="10" fill="currentColor">+ predicates + tolerance</text>
+    <text x="416" y="42" font-size="10" fill="currentColor">+ SQL + driver + coercion</text>
+    <text x="620" y="42" font-size="10" fill="currentColor">+ index + planner + ordering</text>
+    <text x="8" y="290" font-size="10.5" fill="currentColor">Rule: pick the lowest rung that can still observe the property under test. Every rung above that is runtime you pay without buying evidence.</text>
+  </g>
+</svg>
+
+The ladder makes one thing obvious that prose tends to blur: **rungs one and two cannot see the database at all**. A test that asserts a spatial join returns three rows is not testing a join if the "join" is a pandas merge over a hand-built frame. Equally, rung four is wasteful for a tolerance calculation that never touches SQL — spinning up a container to prove that `0.004 < 0.01` costs three orders of magnitude more than the assertion is worth.
+
+The awkward rung is the third. An embedded engine gives real SQL, real GEOS, and real type coercion at a fraction of a container's cost, which makes it tempting as a universal substitute for PostGIS. It is a good substitute for anything that is about the *statement* and a poor one for anything that is about the *plan*: SpatiaLite and PostGIS use different index implementations and different planners, so a test that depends on which rows are visited, or in what order, must climb to rung four or it is asserting against the wrong engine.
+
+## Keeping Doubles Honest
+
+Every double is a claim about how the real component behaves, and claims rot. The tile server adds a header, PostGIS changes a default, an upstream service starts returning `null` where it used to return an empty collection — and a suite full of green doubles keeps insisting nothing changed. This is the single largest risk that mocking introduces, and it is managed rather than avoided.
+
+The mechanism is a **contract test**: a small scheduled job that exercises the same assertions against the double and against the real component, then compares. It does not run pre-merge, because its purpose is not to gate a change; it runs nightly against the real dependency and fails loudly when the two diverge. When it fires, the fix is always to update the double, never to relax the comparison.
+
+| Signal the contract test checks | Double answers | Real component answers | Divergence means |
+|---------------------------------|----------------|------------------------|------------------|
+| Empty result representation | `[]` | `GEOMETRYCOLLECTION EMPTY` | Downstream null-handling untested |
+| Declared SRID on returned geometry | Echoed from input | Resolved from column definition | CRS assumptions may be wrong |
+| Ordering with no `ORDER BY` | Insertion order | Index order | Any order-sensitive assertion is fictitious |
+| Precision of returned coordinates | Full float64 | Rounded by output function | Tolerance budget may be mis-set |
+| Error on invalid geometry | Python exception | SQL error with a different code | Error-path branches never exercised |
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 254" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="How a scheduled contract test detects a double drifting away from the real component. One shared probe suite is sent to two targets: the test double, which runs pre-merge on every change, and the real dependency, which is reached only by the nightly job. A comparator receives both answer shapes. Matching shapes leave the double trusted; diverging shapes raise an alert to update the double. A note states that the comparator inspects type and shape rather than values, so live data changes do not cause false alarms.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="254" fill="var(--bg)"/>
+  <title>Nightly contract test comparing double and real component</title>
+  <desc>A single probe suite branches to two targets. The upper branch reaches the test double and is marked as the path used pre-merge on every change. The lower branch reaches the real dependency and is marked nightly only. Both feed a comparator that examines answer shape and type. A matching result marks the double as trusted for another day. A diverging result raises an alert whose prescribed action is to update the double, never to loosen the comparison. A footer notes that comparing shape rather than values keeps live data changes from firing false alarms.</desc>
+  <g font-family="sans-serif">
+    <rect x="8" y="94" width="156" height="56" rx="8" stroke-width="1.6" stroke="var(--brand, currentColor)"/>
+    <text x="86" y="118" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Probe suite</text>
+    <text x="86" y="135" text-anchor="middle" font-size="9.5" fill="currentColor">one set of assertions</text>
+    <rect x="248" y="30" width="180" height="56" rx="8" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <text x="338" y="54" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">Test double</text>
+    <text x="338" y="71" text-anchor="middle" font-size="9.5" fill="currentColor">used pre-merge, every change</text>
+    <rect x="248" y="158" width="180" height="56" rx="8" stroke-width="1.5" stroke="var(--accent-purple, currentColor)"/>
+    <text x="338" y="182" text-anchor="middle" font-size="12" font-weight="bold" fill="currentColor">Real dependency</text>
+    <text x="338" y="199" text-anchor="middle" font-size="9.5" fill="currentColor">reached nightly only</text>
+    <rect x="480" y="94" width="150" height="56" rx="8" stroke-width="1.6" stroke="var(--accent-blue, currentColor)"/>
+    <text x="555" y="118" text-anchor="middle" font-size="12.5" font-weight="bold" fill="currentColor">Comparator</text>
+    <text x="555" y="135" text-anchor="middle" font-size="9.5" fill="currentColor">shape · type · nullability</text>
+    <rect x="662" y="44" width="130" height="50" rx="8" stroke-width="1.4"/>
+    <text x="727" y="66" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Shapes match</text>
+    <text x="727" y="82" text-anchor="middle" font-size="9.5" fill="currentColor">double still trusted</text>
+    <rect x="662" y="150" width="130" height="50" rx="8" stroke-width="1.6" stroke="var(--accent-amber, currentColor)"/>
+    <text x="727" y="172" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">Diverged</text>
+    <text x="727" y="188" text-anchor="middle" font-size="9.5" fill="currentColor">update the double</text>
+    <g stroke="var(--brand, currentColor)" stroke-width="1.5">
+      <path d="M164 112 C 200 112, 208 58, 244 58" fill="none"/>
+      <polygon points="239,53 249,58 239,63" fill="var(--brand, currentColor)" stroke="none"/>
+      <path d="M164 132 C 200 132, 208 186, 244 186" fill="none"/>
+      <polygon points="239,181 249,186 239,191" fill="var(--brand, currentColor)" stroke="none"/>
+      <path d="M428 58 C 462 58, 452 112, 476 112" fill="none"/>
+      <polygon points="471,107 481,112 471,117" fill="var(--brand, currentColor)" stroke="none"/>
+      <path d="M428 186 C 462 186, 452 132, 476 132" fill="none"/>
+      <polygon points="471,127 481,132 471,137" fill="var(--brand, currentColor)" stroke="none"/>
+      <path d="M630 112 C 648 112, 648 70, 658 70" fill="none"/>
+      <polygon points="653,65 663,70 653,75" fill="var(--brand, currentColor)" stroke="none"/>
+      <path d="M630 132 C 648 132, 648 174, 658 174" fill="none"/>
+      <polygon points="653,169 663,174 653,179" fill="var(--brand, currentColor)" stroke="none"/>
+    </g>
+    <line x1="8" y1="226" x2="792" y2="226" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="246" font-size="10.5" fill="currentColor">The comparator reads shape, not values — so a new feature in the live dataset never fires the alert, but a changed empty-result representation always does.</text>
+  </g>
+</svg>
+
+Two rules keep this affordable. First, the contract test asserts on *shape and type*, not values — it should not break because the real service returned different features today. Second, it lives beside the double, not beside the tests that use it, so an engineer changing the double sees the contract test in the same directory and updates both together.
+
+## Frequently Asked Questions
+
+### If an ephemeral container is only a few seconds, why bother with lower rungs at all?
+
+Because the cost is per-suite, not per-test, and it compounds with parallelism. Eight xdist workers each wanting an isolated database multiply both memory and startup, and a laptop run that takes forty seconds instead of two is a run developers stop doing. The lower rungs exist so that the hundreds of assertions which genuinely do not need a database stay in the tier where feedback is instant.
+
+### Is it ever acceptable to mock at the driver level?
+
+Only for error paths you cannot provoke otherwise — a connection reset mid-cursor, a statement timeout, a disk-full write failure. Those are legitimate uses because the point is the client's reaction, not the database's answer. Using a driver mock to return canned geometry is where it goes wrong, because the returned rows then encode your assumptions rather than the engine's behaviour.
+
+### How do I stop fixture data from drifting away from production shape?
+
+Generate it rather than copy it, and derive the generator's parameters from a schema that production also validates against. When the schema gains a column, the generator fails loudly instead of silently producing yesterday's shape. Snapshot-style fixtures copied from a production export drift the moment the export does, and nothing in the suite notices.
+
+### Should doubles reproduce upstream bugs?
+
+Yes, when the bug is load-bearing. If a producer emits `POLYGON EMPTY` where the specification implies `null`, and your pipeline has code handling it, the double must emit it too or that branch is dead in every test. Record the quirk as a named fixture with a comment pointing at the ticket, so it is removed deliberately when upstream fixes it rather than lingering forever.
+
+### What is the right lifetime for a spatial test double?
+
+Shorter than most teams assume. A double is scaffolding around an integration you have not yet made cheap. When the real component becomes fast enough to use directly — as PostGIS did once container startup dropped to a couple of seconds — the honest move is to delete the double rather than to keep maintaining a second implementation of the same behaviour.
+
 ## Common Failure Modes and Gotchas
 
 1. **Silent CRS unit mismatch.** A tolerance of `1e-7` reads as sub-millimetre in WGS84 degrees but as sub-micrometre in projected metres — apply a degree epsilon to a metric CRS and every assertion passes vacuously. Always encode the unit beside the threshold.
@@ -230,6 +355,8 @@ Treating mock data as first-class, versioned pipeline artifacts — seeded for r
 
 ## Related
 
+- [Stubbing WMS and WFS Services in Integration Tests](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/stubbing-wms-and-wfs-services-in-integration-tests/)
+- [Faking Tile Server Responses in Python Tests](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/mocking-geospatial-data-for-tests/faking-tile-server-responses-in-python-tests/)
 - [Spatial Assertion Types Explained](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/spatial-assertion-types-explained/) — the assertion taxonomy your mocks feed.
 - [Scoping Rules for Map Data Validation](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/scoping-rules-for-map-data-validation/) — bounding-box and cardinality limits for fixtures.
 - [Security Boundaries in Spatial QA](https://www.geospatialdatatesting.org/geospatial-qa-fundamentals-architecture/security-boundaries-in-spatial-qa/) — isolation rules mocks must honour.

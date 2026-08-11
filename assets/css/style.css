@@ -4,6 +4,8 @@
    ========================================================================= */
 
 :root {
+  color-scheme: light;
+
   /* Surfaces & ink */
   --bg: #f6faf8;
   --surface: #ffffff;
@@ -27,6 +29,21 @@
   --link: #0c726a;
   --link-hover: #0b5b54;
 
+  /* Theme-dependent compositing bases.
+     --tint-base is what an accent is mixed *into* to make a soft wash; it has to
+     follow the surface, or every color-mix(..., white) tint stays light in dark mode.
+     --on-brand is the ink laid on a saturated brand fill. */
+  --tint-base: #ffffff;
+  --on-brand: #ffffff;
+  --header-bg: rgba(255, 255, 255, 0.82);
+  --hero-top: #eef7f4;
+  --hero-tint-1: rgba(21, 128, 61, 0.1);
+  --hero-tint-2: rgba(37, 99, 235, 0.09);
+  --link-underline: rgba(15, 118, 110, 0.35);
+  --link-wash: rgba(15, 118, 110, 0.07);
+  --logo-shadow: rgba(15, 60, 55, 0.28);
+  --code-ink: #1f3d38;
+
   /* Geometry */
   --header-h: 4.25rem;
   --radius: 14px;
@@ -45,6 +62,224 @@
     Arial, "Noto Sans", sans-serif;
   --font-mono: "SFMono-Regular", "JetBrains Mono", "Fira Code", Consolas,
     "Liberation Mono", Menlo, monospace;
+}
+
+/* ---- Dark theme ----------------------------------------------------------
+   The whole surface flips through tokens: page, header, cards, code, tables and
+   the interiors of the inline SVG diagrams (they draw in currentColor and the
+   palette vars, so they follow without per-diagram overrides).
+   An explicit [data-theme] beats the OS preference in both directions. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces & ink */
+  --bg: #0b1a18;
+  --surface: #10231f;
+  --surface-2: #17322d;
+  --code-bg: #0d211e;
+  --ink: #e8f4f0;
+  --ink-soft: #c2d8d2;
+  --muted: #9cb7b0;
+  --border: #26463f;
+  --border-strong: #3a6a60;
+
+  /* Brand & accents — lifted so they carry AA on a dark ground */
+  --brand: #2dd4bf;
+  --brand-strong: #7cf0dd;
+  --brand-2: #4ade80;
+  --accent-blue: #7cb0ff;
+  --accent-purple: #cb9bff;
+  --accent-amber: #f5b544;
+  --accent: var(--brand);
+
+  --link: #5eead4;
+  --link-hover: #a7f3e5;
+
+  --tint-base: #0b1a18;
+  --on-brand: #04211d;
+  --header-bg: rgba(11, 26, 24, 0.85);
+  --hero-top: #0e2521;
+  --hero-tint-1: rgba(74, 222, 128, 0.1);
+  --hero-tint-2: rgba(96, 165, 250, 0.1);
+  --link-underline: rgba(94, 234, 212, 0.4);
+  --link-wash: rgba(94, 234, 212, 0.1);
+  --logo-shadow: rgba(0, 0, 0, 0.55);
+  --code-ink: #dbe9e5;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --ring: 0 0 0 3px rgba(45, 212, 191, 0.45);
+}
+:root[data-theme="dark"] .site-header {
+  backdrop-filter: saturate(1.1) blur(10px);
+  -webkit-backdrop-filter: saturate(1.1) blur(10px);
+}
+/* Section accents arrive from the templates as a light/dark pair, because an
+   inline style would otherwise pin the light hex through both themes. */
+:root[data-theme="dark"] .nav-link,
+:root[data-theme="dark"] .cta-btn,
+:root[data-theme="dark"] .section-card {
+  --accent: var(--accent-dk, var(--brand));
+}
+/* Prism — the light theme's mid-tone hues go muddy on a dark ground */
+:root[data-theme="dark"] .token.comment,
+:root[data-theme="dark"] .token.prolog,
+:root[data-theme="dark"] .token.doctype,
+:root[data-theme="dark"] .token.cdata {
+  color: #8fada6;
+}
+:root[data-theme="dark"] .token.punctuation {
+  color: #a8c4bd;
+}
+:root[data-theme="dark"] .token.keyword,
+:root[data-theme="dark"] .token.atrule {
+  color: #d5a6ff;
+}
+:root[data-theme="dark"] .token.boolean,
+:root[data-theme="dark"] .token.constant,
+:root[data-theme="dark"] .token.symbol {
+  color: #f0b45e;
+}
+:root[data-theme="dark"] .token.number {
+  color: #f6b26b;
+}
+:root[data-theme="dark"] .token.string,
+:root[data-theme="dark"] .token.char,
+:root[data-theme="dark"] .token.attr-value {
+  color: #5eead4;
+}
+:root[data-theme="dark"] .token.builtin,
+:root[data-theme="dark"] .token.class-name,
+:root[data-theme="dark"] .token.tag {
+  color: #67d8f0;
+}
+:root[data-theme="dark"] .token.function {
+  color: #8fc0ff;
+}
+:root[data-theme="dark"] .token.operator,
+:root[data-theme="dark"] .token.entity,
+:root[data-theme="dark"] .token.url {
+  color: #b3ccc6;
+}
+:root[data-theme="dark"] .token.property,
+:root[data-theme="dark"] .token.attr-name {
+  color: #f6b26b;
+}
+:root[data-theme="dark"] .token.decorator,
+:root[data-theme="dark"] .token.annotation {
+  color: #d5a6ff;
+}
+:root[data-theme="dark"] .token.important {
+  color: #ff9ec4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    /* Surfaces & ink */
+    --bg: #0b1a18;
+    --surface: #10231f;
+    --surface-2: #17322d;
+    --code-bg: #0d211e;
+    --ink: #e8f4f0;
+    --ink-soft: #c2d8d2;
+    --muted: #9cb7b0;
+    --border: #26463f;
+    --border-strong: #3a6a60;
+
+    /* Brand & accents — lifted so they carry AA on a dark ground */
+    --brand: #2dd4bf;
+    --brand-strong: #7cf0dd;
+    --brand-2: #4ade80;
+    --accent-blue: #7cb0ff;
+    --accent-purple: #cb9bff;
+    --accent-amber: #f5b544;
+    --accent: var(--brand);
+
+    --link: #5eead4;
+    --link-hover: #a7f3e5;
+
+    --tint-base: #0b1a18;
+    --on-brand: #04211d;
+    --header-bg: rgba(11, 26, 24, 0.85);
+    --hero-top: #0e2521;
+    --hero-tint-1: rgba(74, 222, 128, 0.1);
+    --hero-tint-2: rgba(96, 165, 250, 0.1);
+    --link-underline: rgba(94, 234, 212, 0.4);
+    --link-wash: rgba(94, 234, 212, 0.1);
+    --logo-shadow: rgba(0, 0, 0, 0.55);
+    --code-ink: #dbe9e5;
+  --code-ink: #dbe9e5;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
+    --ring: 0 0 0 3px rgba(45, 212, 191, 0.45);
+  }
+  :root:not([data-theme="light"]) .site-header {
+    backdrop-filter: saturate(1.1) blur(10px);
+    -webkit-backdrop-filter: saturate(1.1) blur(10px);
+  }
+  /* Section accents arrive from the templates as a light/dark pair, because an
+     inline style would otherwise pin the light hex through both themes. */
+  :root:not([data-theme="light"]) .nav-link,
+  :root:not([data-theme="light"]) .cta-btn,
+  :root:not([data-theme="light"]) .section-card {
+    --accent: var(--accent-dk, var(--brand));
+  }
+  /* Prism — the light theme's mid-tone hues go muddy on a dark ground */
+  :root:not([data-theme="light"]) .token.comment,
+  :root:not([data-theme="light"]) .token.prolog,
+  :root:not([data-theme="light"]) .token.doctype,
+  :root:not([data-theme="light"]) .token.cdata {
+    color: #8fada6;
+  }
+  :root:not([data-theme="light"]) .token.punctuation {
+    color: #a8c4bd;
+  }
+  :root:not([data-theme="light"]) .token.keyword,
+  :root:not([data-theme="light"]) .token.atrule {
+    color: #d5a6ff;
+  }
+  :root:not([data-theme="light"]) .token.boolean,
+  :root:not([data-theme="light"]) .token.constant,
+  :root:not([data-theme="light"]) .token.symbol {
+    color: #f0b45e;
+  }
+  :root:not([data-theme="light"]) .token.number {
+    color: #f6b26b;
+  }
+  :root:not([data-theme="light"]) .token.string,
+  :root:not([data-theme="light"]) .token.char,
+  :root:not([data-theme="light"]) .token.attr-value {
+    color: #5eead4;
+  }
+  :root:not([data-theme="light"]) .token.builtin,
+  :root:not([data-theme="light"]) .token.class-name,
+  :root:not([data-theme="light"]) .token.tag {
+    color: #67d8f0;
+  }
+  :root:not([data-theme="light"]) .token.function {
+    color: #8fc0ff;
+  }
+  :root:not([data-theme="light"]) .token.operator,
+  :root:not([data-theme="light"]) .token.entity,
+  :root:not([data-theme="light"]) .token.url {
+    color: #b3ccc6;
+  }
+  :root:not([data-theme="light"]) .token.property,
+  :root:not([data-theme="light"]) .token.attr-name {
+    color: #f6b26b;
+  }
+  :root:not([data-theme="light"]) .token.decorator,
+  :root:not([data-theme="light"]) .token.annotation {
+    color: #d5a6ff;
+  }
+  :root:not([data-theme="light"]) .token.important {
+    color: #ff9ec4;
+  }
 }
 
 *,
@@ -110,7 +345,7 @@ a {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(15, 118, 110, 0.35);
+  text-decoration-color: var(--link-underline);
   transition: color var(--t), text-decoration-color var(--t),
     background-color var(--t);
   border-radius: 3px;
@@ -119,7 +354,7 @@ a {
 .intro a:hover {
   color: var(--link-hover);
   text-decoration-color: currentColor;
-  background: rgba(15, 118, 110, 0.07);
+  background: var(--link-wash);
 }
 a:focus-visible,
 button:focus-visible,
@@ -136,7 +371,7 @@ input:focus-visible {
   top: -3rem;
   z-index: 1000;
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
   padding: 0.55rem 0.9rem;
   border-radius: 0 0 10px 10px;
   transition: top var(--t);
@@ -193,7 +428,7 @@ input:focus-visible {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--header-bg);
   backdrop-filter: saturate(1.4) blur(10px);
   -webkit-backdrop-filter: saturate(1.4) blur(10px);
   border-bottom: 1px solid var(--border);
@@ -215,7 +450,7 @@ input:focus-visible {
   padding: 0;
 }
 .nav-link {
-  --accent: var(--brand);
+  --accent: var(--accent-lt, var(--brand));
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -240,7 +475,7 @@ input:focus-visible {
 }
 .nav-link.is-active {
   color: var(--brand-strong);
-  background: color-mix(in srgb, var(--accent) 14%, white);
+  background: color-mix(in srgb, var(--accent) 14%, var(--tint-base));
 }
 .nav-link.is-active::after {
   content: "";
@@ -335,9 +570,9 @@ input:focus-visible {
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(1200px 500px at 12% -10%, rgba(21, 128, 61, 0.10), transparent 60%),
-    radial-gradient(1100px 460px at 100% 0%, rgba(37, 99, 235, 0.09), transparent 55%),
-    linear-gradient(180deg, #eef7f4 0%, var(--bg) 100%);
+    radial-gradient(1200px 500px at 12% -10%, var(--hero-tint-1), transparent 60%),
+    radial-gradient(1100px 460px at 100% 0%, var(--hero-tint-2), transparent 55%),
+    linear-gradient(180deg, var(--hero-top) 0%, var(--bg) 100%);
   border-bottom: 1px solid var(--border);
 }
 .hero__inner {
@@ -351,7 +586,7 @@ input:focus-visible {
   width: clamp(5rem, 3rem + 9vw, 7.5rem);
   height: clamp(5rem, 3rem + 9vw, 7.5rem);
   border-radius: 26px;
-  filter: drop-shadow(0 12px 30px rgba(15, 60, 55, 0.28));
+  filter: drop-shadow(0 12px 30px var(--logo-shadow));
   transition: transform var(--t);
 }
 .hero__logo:hover .hero__brand {
@@ -388,6 +623,7 @@ input:focus-visible {
 }
 
 .cta-btn {
+  --accent: var(--accent-lt, var(--brand));
   --accent: var(--brand);
   display: flex;
   align-items: center;
@@ -413,9 +649,9 @@ input:focus-visible {
   height: 3rem;
   flex: none;
   border-radius: 13px;
-  color: #fff;
+  color: var(--on-brand);
   background: linear-gradient(140deg,
-    color-mix(in srgb, var(--accent) 88%, white),
+    color-mix(in srgb, var(--accent) 88%, var(--tint-base)),
     var(--accent));
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 38%, transparent);
 }
@@ -474,6 +710,84 @@ input:focus-visible {
   color: var(--ink);
 }
 
+/* ---- Guide grids (home) -------------------------------------------------- */
+.start-here {
+  padding-block: clamp(2rem, 1.2rem + 3vw, 3.25rem);
+  background: var(--surface);
+  border-block: 1px solid var(--border);
+}
+.start-here + .start-here {
+  border-top: 0;
+}
+.start-here__lede {
+  max-width: var(--maxw-text);
+  margin: -0.9rem 0 1.5rem;
+  color: var(--ink-soft);
+  font-size: 1.02rem;
+}
+.start-here__grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+.start-here__item a {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.95rem 1.1rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.35;
+  transition: transform var(--t), box-shadow var(--t), border-color var(--t),
+    color var(--t);
+}
+.start-here__item a:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+  border-color: var(--border-strong);
+  border-left-color: var(--brand-strong);
+  color: var(--brand-strong);
+}
+.start-here__arrow {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  color: var(--brand);
+  transition: transform var(--t);
+}
+.start-here__item a:hover .start-here__arrow {
+  transform: translateX(4px);
+}
+.start-here__group {
+  margin: 1.9rem 0 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.start-here__group:first-of-type {
+  margin-top: 0;
+}
+.start-here__group a {
+  color: inherit;
+  border-bottom: 1px solid var(--border-strong);
+  padding-bottom: 1px;
+}
+.start-here__group a:hover {
+  color: var(--brand-strong);
+  border-bottom-color: currentColor;
+}
+
 /* ---- Section cards (home) ------------------------------------------------ */
 .sections {
   padding-bottom: clamp(2.5rem, 1.5rem + 4vw, 4.5rem);
@@ -490,6 +804,7 @@ input:focus-visible {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
 .section-card {
+  --accent: var(--accent-lt, var(--brand));
   --accent: var(--brand);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -519,7 +834,7 @@ input:focus-visible {
   height: 2.8rem;
   border-radius: 12px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, white);
+  background: color-mix(in srgb, var(--accent) 12%, var(--tint-base));
 }
 .section-card__icon .icon {
   width: 1.5rem;
@@ -792,7 +1107,7 @@ input:focus-visible {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
-  background: color-mix(in srgb, var(--brand) 9%, white);
+  background: color-mix(in srgb, var(--brand) 9%, var(--tint-base));
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
   border-radius: 0 0 9px 0;
@@ -809,7 +1124,7 @@ input:focus-visible {
 }
 .code-block code {
   font-family: var(--font-mono);
-  color: #1f3d38;
+  color: var(--code-ink);
   background: none;
   padding: 0;
 }
@@ -842,13 +1157,13 @@ input:focus-visible {
 }
 .copy-btn:hover {
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
   border-color: var(--brand);
 }
 .code-block.is-copied .copy-btn {
   opacity: 1;
   background: var(--brand-2);
-  color: #fff;
+  color: var(--on-brand);
   border-color: var(--brand-2);
 }
 @media (max-width: 640px) {
@@ -921,34 +1236,53 @@ input:focus-visible {
   box-shadow: var(--shadow-sm);
   -webkit-overflow-scrolling: touch;
 }
-.table-wrap table {
+/* Styled by element, not by wrapper: a table that lands outside .table-wrap
+   (a listing page, a partial) must not fall back to browser defaults — an
+   unstyled cell has 1px padding and proportional figures, so a column of
+   measurements stops lining up. Overflow is still the wrapper's job. */
+.table-wrap table,
+.site-main table {
   border-collapse: collapse;
   width: 100%;
   min-width: 32rem;
   font-size: 0.94rem;
+  font-variant-numeric: tabular-nums;
 }
 .table-wrap th,
-.table-wrap td {
+.table-wrap td,
+.site-main th,
+.site-main td {
   padding: 0.7rem 1rem;
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
+  font-variant-numeric: tabular-nums;
 }
-.table-wrap thead th {
-  background: color-mix(in srgb, var(--brand) 10%, white);
+.table-wrap thead th,
+.site-main thead th {
+  background: color-mix(in srgb, var(--brand) 10%, var(--tint-base));
   color: var(--brand-strong);
   font-weight: 700;
   border-bottom: 2px solid var(--border-strong);
   white-space: nowrap;
 }
-.table-wrap tbody tr:nth-child(even) {
+.table-wrap tbody tr:nth-child(even),
+.site-main tbody tr:nth-child(even) {
   background: var(--surface-2);
 }
-.table-wrap tbody tr:hover {
-  background: color-mix(in srgb, var(--brand) 6%, white);
+.table-wrap tbody tr:hover,
+.site-main tbody tr:hover {
+  background: color-mix(in srgb, var(--brand) 6%, var(--tint-base));
 }
-.table-wrap td {
+.table-wrap td,
+.site-main td {
   color: var(--ink-soft);
+}
+.table-wrap tbody tr:last-child th,
+.table-wrap tbody tr:last-child td,
+.site-main tbody tr:last-child th,
+.site-main tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 /* ---- Task lists (interactive checkboxes) --------------------------------- */
@@ -989,7 +1323,7 @@ input:focus-visible {
   transition: transform var(--t);
   transform-origin: center;
   clip-path: polygon(14% 44%, 0 60%, 40% 100%, 100% 18%, 84% 4%, 38% 70%);
-  background: #fff;
+  background: var(--on-brand);
 }
 .article .task-list-item input[type="checkbox"]:checked {
   background: var(--brand);
@@ -1249,7 +1583,7 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
   border: none;
   cursor: pointer;
   box-shadow: var(--shadow-md);
@@ -1318,7 +1652,7 @@ input:focus-visible {
   gap: 0.35rem;
 }
 .site-footer__nav a {
-  --accent: #6fd8c4;
+  --accent: var(--accent-dk, #6fd8c4);
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -1327,7 +1661,7 @@ input:focus-visible {
   transition: color var(--t), transform var(--t);
 }
 .site-footer__nav a:hover {
-  color: #fff;
+  color: var(--on-brand);
   transform: translateX(3px);
 }
 .footer-icon {
@@ -1374,4 +1708,51 @@ input:focus-visible {
     --maxw: 1440px;
     --maxw-text: 1320px;
   }
+}
+
+/* ---- Theme toggle -------------------------------------------------------- */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.7rem;
+  height: 2.7rem;
+  flex: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 10px;
+  color: var(--brand);
+  cursor: pointer;
+  transition: background var(--t), border-color var(--t), color var(--t);
+}
+.theme-toggle:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+.theme-toggle .icon {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+/* Show the icon for the theme the button would switch *to*. */
+.theme-toggle__dark {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle__light {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle__dark {
+  display: inline-flex;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle__light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .theme-toggle__dark {
+    display: inline-flex;
+  }
+}
+.site-header__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }

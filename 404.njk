@@ -20,7 +20,7 @@ noindex: true
       to keep exploring the knowledge base.
     </p>
     <div class="hero__cta">
-      <a class="cta-btn" href="{{ site.url }}/" style="--accent: var(--brand)">
+      <a class="cta-btn" href="{{ site.url }}/" style="--accent-lt: var(--brand)">
         <span class="cta-btn__icon">{{ icon("home") }}</span>
         <span class="cta-btn__text">
           <span class="cta-btn__label">Home</span>
@@ -29,7 +29,7 @@ noindex: true
         {{ icon("arrow", "cta-btn__arrow") }}
       </a>
       {% for s in sections %}
-      <a class="cta-btn" href="{{ site.url }}{{ s.url }}" style="--accent: {{ s.color }}">
+      <a class="cta-btn" href="{{ site.url }}{{ s.url }}" style="--accent-lt: {{ s.color }}; --accent-dk: {{ s.colorDark }}">
         <span class="cta-btn__icon">{{ icon(s.icon) }}</span>
         <span class="cta-btn__text">
           <span class="cta-btn__label">{{ s.label }}</span>

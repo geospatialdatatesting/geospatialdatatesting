@@ -26,6 +26,7 @@ Async spatial failures are rarely about the spatial logic. They come from three 
 The unifying fix is a strict loop boundary: pin the loop scope, dispatch every synchronous spatial call through `asyncio.to_thread`, and tear pools down on the loop that created them.
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 396" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Two contrasted execution paths for an async spatial test. Top, the offloaded path: an async test coroutine awaits an asyncpg fetch, which is non-blocking I/O so the loop yields; it then calls asyncio.to_thread to fan out N per-feature topology checks to a thread pool of w workers running shapely and overlap predicates; asyncio.gather collects the results and asserts. A heartbeat probe on the event loop keeps ticking five out of five because the loop stays free. Bottom, the inline path: the coroutine awaits geom.is_valid inline with no yield, which freezes the event loop and starves every other coroutine, so the heartbeat probe ticks zero out of five after the call begins.">
+  <rect class="svg-bg" x="0" y="0" width="1000" height="396" fill="var(--bg)"/>
   <title>Offloaded async path keeps the event loop free; an inline geometry call freezes it</title>
   <desc>A two-lane comparison. The top lane traces the offloaded flow — coroutine, awaited asyncpg fetch that yields the loop, asyncio.to_thread fan-out into a thread pool of CPU-bound spatial checks, then asyncio.gather and assert — followed by an event-loop timeline whose heartbeat ticks continue unbroken (5/5). The bottom lane traces the inline flow — coroutine, an inline geom.is_valid that does not yield, an event-loop-blocked region — followed by a timeline whose heartbeat ticks stop (0/5) as soon as the synchronous call begins.</desc>
   <defs>
@@ -126,6 +127,56 @@ The unifying fix is a strict loop boundary: pin the loop scope, dispatch every s
     <line x1="232" y1="346" x2="232" y2="374" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.7"/>
     <text x="824" y="364" font-size="10" font-weight="bold" fill="currentColor">stalled · 0/5</text>
     <text x="16" y="392" font-size="10" font-style="italic" fill="currentColor" opacity="0.85">The synchronous call never yields — once it begins (dashed line) the heartbeat probe stops at 0/5.</text>
+  </g>
+</svg>
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 274" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="What happens on the event loop when a GEOS call is awaited directly versus offloaded to a thread. In the blocking arrangement a single long GEOS union occupies the loop, so the awaiting database queries, the timeout timers and the cancellation handling all wait behind it, and a test that should have timed out at two seconds only reports at nine. In the offloaded arrangement the GEOS call runs in a worker thread and releases the interpreter lock, so the loop keeps servicing queries and timers throughout and the timeout fires when it should.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="274" fill="var(--bg)"/>
+  <title>Blocking the event loop with GEOS, and the fix</title>
+  <desc>Two timelines. In the blocking timeline a single GEOS union occupies the event loop for nine seconds; queued database queries, timer callbacks and cancellation handling are all shown stacked behind it, and a two-second timeout is marked as firing late at nine seconds because the loop could not run the timer. In the offloaded timeline the GEOS call is dispatched to a worker thread where it releases the global interpreter lock; the event loop timeline stays free, database queries interleave normally, and the two-second timeout fires on schedule and cancels the work.</desc>
+  <g font-family="sans-serif">
+    <text x="8" y="20" font-size="11.5" font-weight="bold" fill="currentColor">Awaited on the loop — everything queues behind GEOS</text>
+    <text x="8" y="46" font-size="10" fill="currentColor">loop</text>
+    <line x1="60" y1="42" x2="770" y2="42" stroke-width="1.3"/>
+    <rect x="120" y="30" width="500" height="24" rx="4" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <text x="370" y="47" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">GEOS union &#183; 9 s, no await points inside</text>
+    <text x="8" y="82" font-size="10" fill="currentColor">queued</text>
+    <g stroke-width="1.3" stroke-dasharray="4 3">
+      <rect x="120" y="66" width="120" height="20" rx="4"/>
+      <rect x="248" y="66" width="120" height="20" rx="4"/>
+      <rect x="376" y="66" width="150" height="20" rx="4"/>
+    </g>
+    <g font-size="9" fill="currentColor">
+      <text x="180" y="80" text-anchor="middle">db query</text>
+      <text x="308" y="80" text-anchor="middle">timer callback</text>
+      <text x="451" y="80" text-anchor="middle">cancellation handling</text>
+    </g>
+    <line x1="220" y1="24" x2="220" y2="96" stroke-width="1.4" stroke-dasharray="5 4" stroke="var(--accent-amber, currentColor)"/>
+    <text x="226" y="104" font-size="9.5" fill="currentColor">timeout should fire at 2 s</text>
+    <text x="624" y="104" font-size="9.5" font-weight="bold" fill="currentColor">actually fires at 9 s</text>
+    <text x="8" y="150" font-size="11.5" font-weight="bold" fill="currentColor">Offloaded to a thread — the loop stays responsive</text>
+    <text x="8" y="176" font-size="10" fill="currentColor">loop</text>
+    <line x1="60" y1="172" x2="770" y2="172" stroke-width="1.3"/>
+    <g stroke-width="1.4" stroke="var(--brand, currentColor)">
+      <rect x="120" y="160" width="90" height="24" rx="4"/>
+      <rect x="222" y="160" width="90" height="24" rx="4"/>
+      <rect x="324" y="160" width="90" height="24" rx="4"/>
+      <rect x="426" y="160" width="90" height="24" rx="4"/>
+    </g>
+    <g font-size="9" fill="currentColor">
+      <text x="165" y="176" text-anchor="middle">db query</text>
+      <text x="267" y="176" text-anchor="middle">timer</text>
+      <text x="369" y="176" text-anchor="middle">db query</text>
+      <text x="471" y="176" text-anchor="middle">timer</text>
+    </g>
+    <text x="8" y="216" font-size="10" fill="currentColor">thread</text>
+    <line x1="60" y1="212" x2="770" y2="212" stroke-width="1.3"/>
+    <rect x="120" y="200" width="500" height="24" rx="4" stroke-width="1.6" stroke="var(--accent-blue, currentColor)"/>
+    <text x="370" y="217" text-anchor="middle" font-size="10.5" font-weight="bold" fill="currentColor">GEOS union &#183; GIL released for the duration</text>
+    <line x1="220" y1="154" x2="220" y2="232" stroke-width="1.4" stroke-dasharray="5 4" stroke="var(--brand, currentColor)"/>
+    <text x="226" y="242" font-size="9.5" font-weight="bold" fill="currentColor">timeout fires at 2 s and cancels, as written</text>
+    <line x1="8" y1="256" x2="792" y2="256" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="270" font-size="10.5" fill="currentColor">GEOS calls release the interpreter lock, which is precisely what makes a thread the right offload target here rather than a process.</text>
   </g>
 </svg>
 
@@ -272,6 +323,45 @@ async def test_cross_format_parity():
     )
     assert all(results), "Cross-format parity check failed"
 ```
+
+### Matching fixture scope to loop scope
+
+The second-largest source of instability is a fixture whose lifetime does not match the event loop's. An `asyncpg` pool created in one loop and used from another raises an error that names neither the fixture nor the loop, and the message sends most people looking at the database.
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 264" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Fixture scope compared against event loop scope, showing which combinations are valid. A function-scoped pool used inside a function-scoped loop is valid but pays connection setup on every test. A session-scoped pool used across function-scoped loops is invalid because the pool's connections are bound to the loop that created them. A session-scoped pool with a session-scoped loop is valid and is the recommended arrangement. A function-scoped pool inside a session-scoped loop is valid but wasteful. The rule extracted is that the pool must never outlive the loop it was created in.">
+  <rect class="svg-bg" x="0" y="0" width="800" height="264" fill="var(--bg)"/>
+  <title>Which fixture-scope and loop-scope combinations work</title>
+  <desc>A two-by-two comparison of pool scope against event loop scope. Function-scoped pool with function-scoped loop: valid, but connection setup is paid on every test. Session-scoped pool with function-scoped loop: invalid, because connections are bound to the loop that opened them and the second test meets a pool attached to a closed loop. Session-scoped pool with session-scoped loop: valid and recommended, since setup happens once and every test shares the same loop. Function-scoped pool with session-scoped loop: valid but wasteful. A closing rule states that a pool must never outlive the loop that created it.</desc>
+  <g font-family="sans-serif">
+    <text x="212" y="32" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor" letter-spacing=".03em">LOOP: FUNCTION-SCOPED</text>
+    <text x="540" y="32" text-anchor="middle" font-size="11" font-weight="bold" fill="currentColor" letter-spacing=".03em">LOOP: SESSION-SCOPED</text>
+    <text x="8" y="86" font-size="11" font-weight="bold" fill="currentColor">POOL:</text>
+    <text x="8" y="102" font-size="11" font-weight="bold" fill="currentColor">function</text>
+    <text x="8" y="184" font-size="11" font-weight="bold" fill="currentColor">POOL:</text>
+    <text x="8" y="200" font-size="11" font-weight="bold" fill="currentColor">session</text>
+    <rect x="96" y="48" width="232" height="76" rx="8" stroke-width="1.4" stroke="var(--brand, currentColor)"/>
+    <text x="212" y="76" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">valid</text>
+    <text x="212" y="96" text-anchor="middle" font-size="9.5" fill="currentColor">connection setup on every test</text>
+    <text x="212" y="112" text-anchor="middle" font-size="9.5" fill="currentColor">correct but slow</text>
+    <rect x="424" y="48" width="232" height="76" rx="8" stroke-width="1.4" stroke="var(--brand, currentColor)"/>
+    <text x="540" y="76" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">valid</text>
+    <text x="540" y="96" text-anchor="middle" font-size="9.5" fill="currentColor">pool rebuilt inside one loop</text>
+    <text x="540" y="112" text-anchor="middle" font-size="9.5" fill="currentColor">wasteful, not wrong</text>
+    <rect x="96" y="146" width="232" height="76" rx="8" stroke-width="1.6" stroke="var(--accent-purple, currentColor)"/>
+    <text x="212" y="174" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">invalid</text>
+    <text x="212" y="194" text-anchor="middle" font-size="9.5" fill="currentColor">second test meets a pool</text>
+    <text x="212" y="210" text-anchor="middle" font-size="9.5" fill="currentColor">bound to a closed loop</text>
+    <rect x="424" y="146" width="232" height="76" rx="8" stroke-width="1.8" stroke="var(--brand, currentColor)"/>
+    <text x="540" y="174" text-anchor="middle" font-size="11.5" font-weight="bold" fill="currentColor">valid — recommended</text>
+    <text x="540" y="194" text-anchor="middle" font-size="9.5" fill="currentColor">setup paid once</text>
+    <text x="540" y="210" text-anchor="middle" font-size="9.5" fill="currentColor">one loop for the whole session</text>
+    <text x="672" y="184" font-size="10.5" font-weight="bold" fill="currentColor">&#8592; use this</text>
+    <line x1="8" y1="240" x2="792" y2="240" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="8" y="258" font-size="10.5" fill="currentColor">The rule behind the grid: a pool must never outlive the loop that created it — and the error when it does names neither the pool nor the loop.</text>
+  </g>
+</svg>
+
+The practical instruction is therefore to declare the loop scope explicitly rather than accepting the default, and to give every loop-bound resource the same scope as the loop it belongs to. That includes anything less obvious than a connection pool: an HTTP client session, a queue, a semaphore, and any object holding a future. Each of them captures the running loop at construction, and each produces the same unhelpful error when reused across a boundary.
 
 ## Verify the fix
 
